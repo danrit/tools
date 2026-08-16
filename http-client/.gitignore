@@ -1,0 +1,6 @@
+# Generated output: session.json holds a live access token,
+# responses.jsonl is an append-only log of requests and responses.
+.http/
+
+# Real secrets. Copy http-client.private.env.json.example and fill it in.
+http-client.private.env.json
