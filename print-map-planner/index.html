@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Print map planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/idb-keyval@6.2.1/dist/umd.js"></script>
+<style>
+  :root { --sel:#d6336c; --prev:#1c7ed6; --next:#868e96; --warn:#e8590c; --ok:#2b8a3e; --bg:#f8f9fa; --line:#dee2e6; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #212529; }
+  #app { display: flex; height: 100%; }
+  #side { width: 380px; min-width: 300px; overflow-y: auto; background: var(--bg); border-right: 1px solid var(--line); }
+  #mapwrap { flex: 1; position: relative; }
+  #map { position: absolute; inset: 0; }
+  header { padding: 10px 12px 6px; border-bottom: 1px solid var(--line); background: #fff; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0 0 6px; }
+  header .row { display: flex; gap: 4px; flex-wrap: wrap; }
+  section { border-bottom: 1px solid var(--line); }
+  section > h2 { font-size: 13px; margin: 0; padding: 8px 12px; background: #e9ecef; cursor: pointer; user-select: none; display: flex; justify-content: space-between; }
+  section > h2::after { content: "▾"; color: #868e96; }
+  section.closed > h2::after { content: "▸"; }
+  section.closed > .body { display: none; }
+  section > .body { padding: 8px 12px; }
+  button { font: inherit; padding: 3px 8px; border: 1px solid #adb5bd; background: #fff; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #f1f3f5; }
+  button.primary { background: var(--sel); color: #fff; border-color: var(--sel); }
+  button.danger { color: #c92a2a; border-color: #ffa8a8; }
+  button.small { padding: 1px 5px; font-size: 12px; }
+  button:disabled { opacity: .45; cursor: default; }
+  input, select, textarea { font: inherit; padding: 2px 4px; border: 1px solid #adb5bd; border-radius: 3px; background: #fff; }
+  input[type=number] { width: 70px; }
+  textarea { width: 100%; resize: vertical; }
+  label { display: inline-flex; align-items: center; gap: 4px; }
+  .grid { display: grid; grid-template-columns: 96px 1fr; gap: 4px 8px; align-items: center; }
+  .grid > .lbl { color: #495057; }
+  .muted { color: #868e96; }
+  .small { font-size: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .mt { margin-top: 8px; }
+  .ovr input, .ovr select { border-color: var(--sel); background: #fff0f6; }
+  .reset { border: none; background: none; color: var(--sel); padding: 0 2px; cursor: pointer; }
+  ul.steps { list-style: none; margin: 0; padding: 0; }
+  ul.steps li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 3px; background: #fff; cursor: pointer; }
+  ul.steps li.sel { border-color: var(--sel); box-shadow: inset 3px 0 0 var(--sel); }
+  ul.steps li .num { font-weight: 600; width: 22px; }
+  ul.steps li .desc { flex: 1; }
+  ul.steps li .w { color: var(--warn); }
+  .warnings { margin: 6px 0 0; padding: 0; list-style: none; }
+  .warnings li { color: var(--warn); padding: 2px 0 2px 18px; position: relative; }
+  .warnings li::before { content: "⚠"; position: absolute; left: 0; }
+  .okmsg { color: var(--ok); }
+  .info td { padding: 1px 8px 1px 0; vertical-align: top; }
+  .info td:first-child { color: #495057; white-space: nowrap; }
+  ul.anns { list-style: none; margin: 0; padding: 0; }
+  ul.anns li { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 3px; background: #fff; cursor: pointer; }
+  ul.anns li.sel { border-color: var(--sel); box-shadow: inset 3px 0 0 var(--sel); }
+  ul.anns img { width: 40px; height: 40px; object-fit: cover; border-radius: 3px; background: #eee; }
+  ul.anns .t { flex: 1; overflow: hidden; }
+  ul.anns .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .annedit { margin-top: 8px; padding: 8px; background: #fff; border: 1px solid var(--sel); border-radius: 4px; }
+  .annedit .thumb { max-width: 100%; max-height: 140px; display: block; margin: 0 auto 6px; }
+  table.annsteps { border-collapse: collapse; width: 100%; margin-top: 4px; }
+  table.annsteps td, table.annsteps th { padding: 2px 4px; text-align: left; border-bottom: 1px solid #f1f3f5; }
+  table.annsteps tr.cur { background: #fff0f6; }
+  #banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #212529; color: #fff; padding: 6px 12px; border-radius: 4px; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  #banner button { margin-left: 8px; }
+  #fileBanner { background: #fff3bf; border-bottom: 1px solid #fcc419; padding: 8px 12px; display: none; }
+  #toast { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #212529; color: #fff; padding: 6px 12px; border-radius: 4px; opacity: 0; transition: opacity .3s; pointer-events: none; max-width: 80%; }
+  #toast.show { opacity: .92; }
+  #dropzone { position: absolute; inset: 0; z-index: 2000; background: rgba(214,51,108,.15); border: 4px dashed var(--sel); display: none; align-items: center; justify-content: center; font-size: 20px; color: var(--sel); pointer-events: none; }
+  #maptools { position: absolute; top: 10px; right: 10px; z-index: 900; background: #fff; padding: 6px 8px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 3px; }
+  .pagelabel { color: var(--sel); font-weight: 700; font-size: 18px; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; text-align: center; line-height: 24px; pointer-events: none; }
+  .steplabel { color: #495057; font-size: 12px; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff; white-space: nowrap; pointer-events: none; }
+  .ann-img { position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: 1px solid rgba(0,0,0,.55); cursor: move; user-select: none; -webkit-user-drag: none; }
+  .ann-img.sel { outline: 2px solid var(--sel); }
+  .ann-img.bad { outline: 2px solid var(--warn); }
+  body.placing #map, body.placing .leaflet-interactive { cursor: crosshair !important; }
+  body.clickcentre #map { cursor: crosshair; }
+  .counter { text-align: right; font-size: 11px; color: #868e96; }
+  .counter.over { color: #c92a2a; }
+  kbd { font: 11px monospace; border: 1px solid #ced4da; border-radius: 3px; padding: 0 3px; background: #fff; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <div id="fileBanner">⚠ This page is opened as <code>file://</code>. The OpenStreetMap tile server blocks requests without a Referer, so the map
+      background won't load. Serve the folder over http instead, e.g. <code>python3 -m http.server</code>, then open
+      <code>http://localhost:8000/</code>.</div>
+    <header>
+      <h1>🗺️ Print map planner</h1>
+      <div class="row">
+        <button id="btnExportZip" title="config.json + images/ in a zip">⬇ Export archive</button>
+        <button id="btnExportJson" title="config.json only (no images)">⬇ JSON</button>
+        <button id="btnCopyJson">⧉ Copy JSON</button>
+        <button id="btnImport" title="Import a plan archive (.zip) or config.json. You can also drop the file on the page.">⬆ Import</button>
+        <button id="btnNew" class="danger">New plan</button>
+      </div>
+      <input type="file" id="fileImport" accept=".zip,.json,application/zip,application/json" hidden>
+      <input type="file" id="fileImage" accept="image/*" hidden>
+      <input type="file" id="fileReplaceImage" accept="image/*" hidden>
+    </header>
+
+    <section id="secPlan">
+      <h2>Plan</h2>
+      <div class="body">
+        <div class="grid">
+          <span class="lbl">Name</span><input id="planName" type="text">
+        </div>
+        <table class="info mt" id="planSummary"></table>
+        <div class="small muted mt" id="storageStatus"></div>
+      </div>
+    </section>
+
+    <section id="secSteps">
+      <h2>Steps</h2>
+      <div class="body">
+        <ul class="steps" id="stepList"></ul>
+        <div class="row mt">
+          <span class="small">Add next step:</span>
+          <button class="small" data-next="2">×2</button>
+          <button class="small" data-next="2.5">×2.5</button>
+          <button class="small" data-next="4">×4</button>
+          <button class="small" data-next="10">×10</button>
+          <button class="small" data-next="custom">×…</button>
+        </div>
+        <div class="row mt">
+          <button class="small" id="btnDupStep">Duplicate</button>
+          <button class="small" id="btnGenerate" title="Replace the steps with 1:2,500 → 1:10,000,000 (×4, ×2.5 alternately) around the current map centre">✨ Generate 8-step plan</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="secStep">
+      <h2 id="stepTitle">Selected step</h2>
+      <div class="body" id="stepBody"></div>
+    </section>
+
+    <section id="secDefaults" class="closed">
+      <h2>Defaults (all steps)</h2>
+      <div class="body" id="defaultsBody"></div>
+    </section>
+
+    <section id="secAnn">
+      <h2>Image annotations</h2>
+      <div class="body">
+        <div class="row">
+          <button id="btnAddAnn">＋ Add image…</button>
+          <span class="small muted">or drop an image on the map</span>
+        </div>
+        <ul class="anns mt" id="annList"></ul>
+        <div id="annEdit"></div>
+      </div>
+    </section>
+
+    <section id="secHelp" class="closed">
+      <h2>Help</h2>
+      <div class="body small">
+        <p><b>Steps</b> zoom out one after another. Each step is printed at a fixed scale on a grid of pages
+          (the layout). Pages are numbered left→right, top→bottom.</p>
+        <p><b>Map:</b> the selected step is pink with its page numbers, the previous step dashed blue and the next step faint grey.
+          Drag the pink frame to move it (the move is applied in the step's CRS), or turn on <i>Click map to centre</i>.
+          Click another frame to select that step.</p>
+        <p><b>Frames are computed in the step's CRS</b> (MGA zone by default up to 1:250,000, Australian Albers from 1:1,000,000)
+          and reprojected onto the Web Mercator map, so at small scales they look slightly curved: that is what will be printed.</p>
+        <p><b>Images:</b> drop an image on the map, or use <i>Add image…</i> and click the map. Each thumbnail is drawn at its true
+          printed size on the selected step. Drag a thumbnail to offset it from its point (a leader line is printed).
+          Images stay in your browser (IndexedDB) and only leave it in the exported archive.</p>
+        <p><b>Keys:</b> <kbd>Esc</kbd> cancels placing, <kbd>↑</kbd>/<kbd>↓</kbd> (outside inputs) select the previous / next step.</p>
+        <p><b>CRS:</b> the planner knows MGA2020 (EPSG:7846–7859), MGA94 (EPSG:28348–28358), Australian Albers (EPSG:3577, EPSG:9473),
+          WGS 84 / UTM (EPSG:326xx, 327xx) and EPSG:3857.</p>
+      </div>
+    </section>
+  </div>
+
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="maptools">
+      <label><input type="checkbox" id="chkClickCentre"> Click map to centre</label>
+      <label><input type="checkbox" id="chkShowAll"> Show all steps</label>
+      <label><input type="checkbox" id="chkShowThumbs" checked> Show thumbnails</label>
+      <button class="small" id="btnFit">Zoom to step</button>
+    </div>
+    <div id="banner"><span id="bannerText"></span><button class="small" id="bannerCancel">Cancel</button></div>
+    <div id="toast"></div>
+    <div id="dropzone">Drop an image to place it here, or a plan (.zip / .json) to import it</div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+ * Print map planner. Part 1 of the OSM print pipeline (see notes.md).
+ * Stores intent (centre, scale, page, layout, CRS) and computes every
+ * footprint in the step's CRS, reprojected onto the Web Mercator map.
+ * ===================================================================== */
+
+// ---------------------------------------------------------------- constants
+const LS_KEY = 'print-map-planner:config:v1';
+const LS_PREFS = 'print-map-planner:prefs:v1';
+const PAGE_SIZES = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], Letter: [216, 279], Tabloid: [279, 432] };
+const COMMON_SCALES = [1000, 2500, 5000, 10000, 25000, 50000, 100000, 200000, 250000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000];
+const PLAN_SCALES = [2500, 10000, 25000, 100000, 250000, 1000000, 2500000, 10000000];
+const DEFAULT_THUMB_MM = 40;
+const MAX_DESC = 150;
+const SYDNEY = [-33.8688, 151.2093];
+
+// ---------------------------------------------------------------- CRS registry
+const CRS_DEFS = {};   // code -> { name, def, area:[lonMin, latMin, lonMax, latMax] }
+(function buildCrs() {
+  const aus = (z) => [6 * z - 186, -60, 6 * z - 180, -8];
+  for (let z = 46; z <= 59; z++) CRS_DEFS['EPSG:' + (7800 + z)] = {
+    name: `GDA2020 / MGA zone ${z}`, area: aus(z),
+    def: `+proj=utm +zone=${z} +south +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs` };
+  for (let z = 48; z <= 58; z++) CRS_DEFS['EPSG:' + (28300 + z)] = {
+    name: `GDA94 / MGA zone ${z}`, area: aus(z),
+    def: `+proj=utm +zone=${z} +south +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs` };
+  const albers = '+proj=aea +lat_0=0 +lon_0=132 +lat_1=-18 +lat_2=-36 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';
+  CRS_DEFS['EPSG:3577'] = { name: 'GDA94 / Australian Albers', area: [93.41, -60.55, 173.35, -8.47], def: albers };
+  CRS_DEFS['EPSG:9473'] = { name: 'GDA2020 / Australian Albers', area: [93.41, -60.55, 173.35, -8.47], def: albers };
+  for (let z = 1; z <= 60; z++) {
+    CRS_DEFS['EPSG:' + (32600 + z)] = { name: `WGS 84 / UTM zone ${z}N`, area: [6 * z - 186, 0, 6 * z - 180, 84],
+      def: `+proj=utm +zone=${z} +datum=WGS84 +units=m +no_defs` };
+    CRS_DEFS['EPSG:' + (32700 + z)] = { name: `WGS 84 / UTM zone ${z}S`, area: [6 * z - 186, -80, 6 * z - 180, 0],
+      def: `+proj=utm +zone=${z} +south +datum=WGS84 +units=m +no_defs` };
+  }
+  CRS_DEFS['EPSG:3857'] = { name: 'WGS 84 / Pseudo-Mercator (scale is only true at the equator)', area: [-180, -85.06, 180, 85.06],
+    def: '+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +no_defs' };
+})();
+const projCache = {};
+function getProj(code) {
+  code = normCrs(code);
+  if (!CRS_DEFS[code] || typeof proj4 === 'undefined') return null;
+  if (!projCache[code]) projCache[code] = proj4(CRS_DEFS[code].def);   // WGS84 <-> code
+  return projCache[code];
+}
+function normCrs(c) {
+  c = String(c || '').trim().toUpperCase();
+  if (/^\d+$/.test(c)) c = 'EPSG:' + c;
+  return c;
+}
+const isAustralia = (lat, lon) => lon >= 108 && lon <= 160 && lat >= -48 && lat <= -8;
+function utmZone(lon) { return Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1)); }
+/** Default CRS from scale and centre: MGA zone below 1:1M, Australian Albers from 1:1M (outside Australia: WGS 84 / UTM). */
+function autoCrs(scale, lat, lon) {
+  if (isAustralia(lat, lon)) {
+    if (scale >= 1000000) return 'EPSG:3577';
+    return 'EPSG:' + (7800 + Math.min(59, Math.max(46, utmZone(lon))));
+  }
+  return 'EPSG:' + ((lat >= 0 ? 32600 : 32700) + utmZone(lon));
+}
+
+// ---------------------------------------------------------------- formatting
+const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
+const fmtScale = (s) => '1:' + fmtInt(s);
+function fmtDist(m) {
+  if (m < 1000) return `${+m.toPrecision(3)} m`;
+  const km = m / 1000;
+  return `${km >= 100 ? fmtInt(km) : +km.toPrecision(3)} km`;
+}
+const fmtCm = (scale) => `1 cm = ${fmtDist(scale / 100)}`;
+const fmtMoney = (v) => '$' + v.toFixed(2);
+function parseScale(str) {
+  let s = String(str).trim().toLowerCase().replace(/[,\s_]/g, '');
+  if (s.startsWith('1:')) s = s.slice(2);
+  const m = s.match(/^(\d+(?:\.\d+)?)([km]?)$/);
+  if (!m) return null;
+  const v = parseFloat(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1);
+  return v >= 100 && v <= 1e9 ? Math.round(v) : null;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const slug = (s) => String(s || 'plan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan';
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+}
+
+// ---------------------------------------------------------------- state
+let state = defaultPlan();
+const ui = {
+  selStep: 1, selAnn: null,
+  mode: null,            // null | 'place'
+  pending: null,         // image waiting to be placed { blob, name, w, h }
+  clickCentre: false, showAll: false, showThumbs: true,
+  price: 1.54,
+};
+const images = new Map(); // annotation id -> { blob, url, w, h }
+
+function defaultPlan() {
+  const steps = PLAN_SCALES.map((scale, i) => {
+    const c = i === PLAN_SCALES.length - 1 ? [-20, 134] : SYDNEY.slice();
+    const st = { id: i + 1, scale, center: c, crs: autoCrs(scale, c[0], c[1]) };
+    if (i === PLAN_SCALES.length - 1) st.page = { orientation: 'landscape' };
+    return st;
+  });
+  return {
+    version: 1, name: 'Sydney zoom-out',
+    defaults: { page: { size: 'A3', width_mm: 297, height_mm: 420, orientation: 'portrait', margin_mm: 10, overlap_mm: 0 },
+                layout: { cols: 2, rows: 2 } },
+    steps, annotations: [],
+  };
+}
+const stepById = (id) => state.steps.find((s) => s.id === +id);
+const annById = (id) => state.annotations.find((a) => a.id === id);
+const selStep = () => stepById(ui.selStep) || state.steps[0] || null;
+
+/** Effective page and layout of a step (defaults + overrides). */
+function eff(step) {
+  const page = Object.assign({}, state.defaults.page, step.page || {});
+  const layout = Object.assign({}, state.defaults.layout, step.layout || {});
+  return { page, layout };
+}
+/** Sheet size in mm as printed: width_mm/height_mm are the sheet dims, orientation decides which side is wide. */
+function paperDims(page) {
+  const a = Math.min(page.width_mm, page.height_mm), b = Math.max(page.width_mm, page.height_mm);
+  return page.orientation === 'landscape' ? { w: b, h: a } : { w: a, h: b };
+}
+
+// ---------------------------------------------------------------- geometry
+/**
+ * Footprints of a step in its CRS (metres). Ground = printable mm × scale.
+ * Pages are row-major from the top-left; with overlap, neighbours share overlap_mm of map.
+ */
+function stepGeom(step) {
+  const { page, layout } = eff(step);
+  const d = paperDims(page);
+  const m = Math.max(0, +page.margin_mm || 0);
+  const pw = d.w - 2 * m, ph = d.h - 2 * m;
+  const cols = Math.max(1, Math.round(layout.cols)), rows = Math.max(1, Math.round(layout.rows));
+  const g = { page, layout, cols, rows, paper: d, margin: m, pw, ph, proj: getProj(step.crs), s: step.scale / 1000 };
+  if (pw <= 0 || ph <= 0) { g.error = 'Margins are larger than the page.'; return g; }
+  const o = Math.min(Math.max(0, +page.overlap_mm || 0), Math.min(pw, ph) / 2);
+  g.overlap = o;
+  g.totW = cols * pw - (cols - 1) * o;
+  g.totH = rows * ph - (rows - 1) * o;
+  if (!g.proj) { g.error = `Unknown CRS "${step.crs}": the planner can't draw this frame.`; return g; }
+  const s = g.s;
+  const [cx, cy] = g.proj.forward([step.center[1], step.center[0]]);
+  const left = cx - g.totW * s / 2, top = cy + g.totH * s / 2;
+  g.outer = { x0: left, x1: left + g.totW * s, y0: top - g.totH * s, y1: top };
+  g.pages = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x0 = left + c * (pw - o) * s, y1 = top - r * (ph - o) * s;
+    g.pages.push({ n: r * cols + c + 1, r, c, x0, x1: x0 + pw * s, y0: y1 - ph * s, y1 });
+  }
+  return g;
+}
+/** Densified outline of an axis-aligned rect in the CRS, as [lon,lat] points (closed ring not repeated). */
+function rectRing(r, n = 24) {
+  const pts = [];
+  const edge = (ax, ay, bx, by) => { for (let i = 0; i < n; i++) { const t = i / n; pts.push([ax + (bx - ax) * t, ay + (by - ay) * t]); } };
+  edge(r.x0, r.y1, r.x1, r.y1); edge(r.x1, r.y1, r.x1, r.y0); edge(r.x1, r.y0, r.x0, r.y0); edge(r.x0, r.y0, r.x0, r.y1);
+  return pts;
+}
+/** Reprojected ring as Leaflet [lat, lng], with longitudes unwrapped so a frame crossing ±180° stays in one piece. */
+function rectToLatLngs(proj, r, n) {
+  let prev = null;
+  return rectRing(r, n).map((p) => {
+    const ll = proj.inverse(p);
+    let lon = ll[0];
+    if (prev !== null) while (lon - prev > 180) lon -= 360;
+    if (prev !== null) while (prev - lon > 180) lon += 360;
+    prev = lon;
+    return [ll[1], lon];
+  });
+}
+const inRect = (r, x, y, eps = 1e-6) => x >= r.x0 - eps && x <= r.x1 + eps && y >= r.y0 - eps && y <= r.y1 + eps;
+const rectInRect = (a, b, eps = 1e-6) => a.x0 >= b.x0 - eps && a.x1 <= b.x1 + eps && a.y0 >= b.y0 - eps && a.y1 <= b.y1 + eps;
+const rectsOverlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Footprint of an annotation's thumbnail on a step, in the step's CRS. size_mm is the long side. */
+function thumbRect(ann, step, g) {
+  const st = ann.steps[step.id];
+  if (!st || !g.proj) return null;
+  const img = images.get(ann.id);
+  const aspect = img && img.w && img.h ? img.w / img.h : 4 / 3;
+  const L = +st.size_mm || DEFAULT_THUMB_MM;
+  const wmm = aspect >= 1 ? L : L * aspect, hmm = aspect >= 1 ? L / aspect : L;
+  const [px, py] = g.proj.forward([ann.lon, ann.lat]);
+  const off = st.offset_mm || [0, 0];
+  const cx = px + off[0] * g.s, cy = py + off[1] * g.s;
+  return { px, py, cx, cy, wmm, hmm, x0: cx - wmm * g.s / 2, x1: cx + wmm * g.s / 2, y0: cy - hmm * g.s / 2, y1: cy + hmm * g.s / 2 };
+}
+function stepCoversPoint(step, lat, lon) {
+  const g = stepGeom(step);
+  if (!g.outer) return false;
+  const [x, y] = g.proj.forward([lon, lat]);
+  return inRect(g.outer, x, y);
+}
+
+// ---------------------------------------------------------------- warnings
+function crsAreaWarning(step, g) {
+  const def = CRS_DEFS[normCrs(step.crs)];
+  if (!def || !g.outer) return null;
+  const [a0, b0, a1, b1] = def.area;
+  const out = rectRing(g.outer, 12).some((p) => {
+    const [lon, lat] = g.proj.inverse(p);
+    return !(lon >= a0 - 1e-6 && lon <= a1 + 1e-6 && lat >= b0 - 1e-6 && lat <= b1 + 1e-6);
+  });
+  return out ? `The frame extends outside the area of use of ${normCrs(step.crs)} (${def.name}): distortion grows there.` : null;
+}
+function stepWarnings(step) {
+  const w = [];
+  const g = stepGeom(step);
+  if (g.error) { w.push(g.error); return w; }
+  const aw = crsAreaWarning(step, g);
+  if (aw) w.push(aw);
+  const idx = state.steps.indexOf(step);
+  if (idx > 0) {
+    const prev = state.steps[idx - 1], pg = stepGeom(prev);
+    if (pg.outer) {
+      const inside = rectRing(pg.outer, 12).every((p) => {
+        const [x, y] = g.proj.forward(pg.proj.inverse(p));
+        return inRect(g.outer, x, y, 1e-3);
+      });
+      if (!inside) w.push(`This frame doesn't fully contain the previous step's frame (step ${prev.id}).`);
+    }
+  }
+  for (const aw2 of annWarningsForStep(step, g)) w.push(aw2.text);
+  return w;
+}
+/** Thumbnail warnings on one step: page join, margin/outside, overlaps. */
+function annWarningsForStep(step, g = stepGeom(step)) {
+  const res = [];
+  if (!g.outer) return res;
+  const rects = [];
+  for (const a of state.annotations) {
+    if (!a.steps[step.id]) continue;
+    const r = thumbRect(a, step, g);
+    const label = `“${a.title || 'untitled'}”`;
+    if (!inRect(g.outer, r.px, r.py)) res.push({ id: a.id, text: `${label}: its point is outside the frame.` });
+    if (!rectInRect(r, g.outer)) {
+      const mS = g.margin * g.s;
+      const inMargin = r.x0 >= g.outer.x0 - mS && r.x1 <= g.outer.x1 + mS && r.y0 >= g.outer.y0 - mS && r.y1 <= g.outer.y1 + mS;
+      res.push({ id: a.id, text: `${label}: the thumbnail ${inMargin ? 'falls in the page margin' : 'falls outside the frame'}.` });
+    } else if (g.pages.length > 1 && !g.pages.some((p) => rectInRect(r, p))) {
+      res.push({ id: a.id, text: `${label}: the thumbnail crosses a page join (it would be cut across two sheets).` });
+    }
+    rects.push({ a, r });
+  }
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    if (rectsOverlap(rects[i].r, rects[j].r)) {
+      const t = `“${rects[i].a.title || 'untitled'}” and “${rects[j].a.title || 'untitled'}” thumbnails overlap.`;
+      res.push({ id: rects[i].a.id, other: rects[j].a.id, text: t });
+    }
+  }
+  return res;
+}
+
+// ---------------------------------------------------------------- mutations
+/** Re-number steps 1..n in their array order, remapping annotation step keys. */
+function renumber(newSteps) {
+  const map = new Map();
+  newSteps.forEach((s, i) => map.set(String(s.id), i + 1));
+  const selKey = String(ui.selStep);
+  for (const a of state.annotations) {
+    const ns = {};
+    for (const k of Object.keys(a.steps)) if (map.has(k)) ns[map.get(k)] = a.steps[k];
+    a.steps = ns;
+  }
+  newSteps.forEach((s, i) => { s.id = i + 1; });
+  state.steps = newSteps;
+  ui.selStep = map.get(selKey) || Math.min(+ui.selStep || 1, newSteps.length) || 1;
+}
+/** Change centre/scale while keeping an automatic CRS automatic. */
+function updateStep(step, { center, scale }) {
+  const wasAuto = normCrs(step.crs) === autoCrs(step.scale, step.center[0], step.center[1]);
+  if (center) step.center = [round6(center[0]), round6(Math.max(-180, Math.min(180, center[1])))];
+  if (scale) step.scale = scale;
+  if (wasAuto) step.crs = autoCrs(step.scale, step.center[0], step.center[1]);
+}
+function addNextStep(factor) {
+  const cur = selStep();
+  if (!cur) {
+    const c = map.getCenter();
+    state.steps.push({ id: 1, scale: 25000, center: [round6(c.lat), round6(c.lng)], crs: autoCrs(25000, c.lat, c.lng) });
+    ui.selStep = 1; changed({ fit: true }); return;
+  }
+  const scale = Math.round(cur.scale * factor);
+  const ns = { id: 'new', scale, center: cur.center.slice(), crs: autoCrs(scale, cur.center[0], cur.center[1]) };
+  if (normCrs(cur.crs) !== autoCrs(cur.scale, cur.center[0], cur.center[1])) ns.crs = cur.crs;
+  if (cur.page) ns.page = JSON.parse(JSON.stringify(cur.page));
+  if (cur.layout) ns.layout = JSON.parse(JSON.stringify(cur.layout));
+  const arr = state.steps.slice();
+  arr.splice(arr.indexOf(cur) + 1, 0, ns);
+  renumber(arr);
+  ui.selStep = state.steps.indexOf(ns) + 1;
+  changed({ fit: true });
+}
+
+// ---------------------------------------------------------------- persistence
+let idb = null;
+try { if (window.idbKeyval && window.indexedDB) idb = { lib: idbKeyval, store: idbKeyval.createStore('print-map-planner', 'images') }; } catch (e) { idb = null; }
+let storageNote = '';
+let saveTimer = null;
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); }
+function saveNow() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); storageNote = ''; }
+  catch (e) { storageNote = 'Autosave unavailable (localStorage blocked or full): export the plan to keep it.'; }
+  try { localStorage.setItem(LS_PREFS, JSON.stringify({ price: ui.price, showAll: ui.showAll, showThumbs: ui.showThumbs })); } catch (e) { /* ignore */ }
+  renderStorage();
+}
+async function idbSet(id, blob) {
+  if (!idb) return false;
+  try { await idb.lib.set(id, blob, idb.store); return true; } catch (e) { console.warn('IndexedDB set failed', e); return false; }
+}
+async function idbGet(id) { if (!idb) return undefined; try { return await idb.lib.get(id, idb.store); } catch (e) { return undefined; } }
+async function idbDel(id) { if (!idb) return; try { await idb.lib.del(id, idb.store); } catch (e) { /* ignore */ } }
+async function idbClear() { if (!idb) return; try { await idb.lib.clear(idb.store); } catch (e) { /* ignore */ } }
+let persistAsked = false;
+function askPersist() {
+  if (persistAsked) return; persistAsked = true;
+  try { navigator.storage?.persist?.().catch(() => {}); } catch (e) { /* ignore */ }
+}
+
+/** Decode an image blob and remember it (object URL + natural size). */
+function loadImage(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const im = new Image();
+    im.onload = () => resolve({ blob, url, w: im.naturalWidth, h: im.naturalHeight });
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This browser cannot decode the image (HEIC? convert it to JPEG or PNG).')); };
+    im.src = url;
+  });
+}
+function forgetImage(id) { const i = images.get(id); if (i) URL.revokeObjectURL(i.url); images.delete(id); }
+function extFor(blob, name) {
+  const t = (blob.type || '').toLowerCase();
+  const byType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/avif': 'avif' }[t];
+  if (byType) return byType;
+  const m = String(name || '').match(/\.([a-z0-9]{2,5})$/i);
+  return m ? m[1].toLowerCase() : 'bin';
+}
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif' };
+
+/** Check and normalise a config object (from storage or an import). Throws on a fatal problem. */
+function normalisePlan(cfg) {
+  if (!cfg || typeof cfg !== 'object') throw new Error('Not a JSON object.');
+  if (cfg.version !== 1) throw new Error(`Unsupported config version: ${cfg.version}`);
+  if (!Array.isArray(cfg.steps)) throw new Error('Missing "steps" array.');
+  const base = defaultPlan().defaults;
+  const p = {
+    version: 1, name: String(cfg.name || 'Untitled plan'),
+    defaults: { page: Object.assign({}, base.page, cfg.defaults?.page || {}), layout: Object.assign({}, base.layout, cfg.defaults?.layout || {}) },
+    steps: [], annotations: [],
+  };
+  const idMap = new Map();
+  cfg.steps.forEach((s, i) => {
+    const scale = +s.scale;
+    if (!(scale > 0) || !Array.isArray(s.center) || s.center.length !== 2) throw new Error(`Step ${i + 1}: needs "scale" and "center": [lat, lon].`);
+    const st = { id: i + 1, scale, center: [+s.center[0], +s.center[1]], crs: s.crs ? normCrs(s.crs) : autoCrs(scale, +s.center[0], +s.center[1]) };
+    if (s.page && typeof s.page === 'object') st.page = { ...s.page };
+    if (s.layout && typeof s.layout === 'object') st.layout = { ...s.layout };
+    idMap.set(String(s.id ?? i + 1), i + 1);
+    p.steps.push(st);
+  });
+  for (const a of cfg.annotations || []) {
+    if (!a || typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+    const steps = {};
+    for (const [k, v] of Object.entries(a.steps || {})) {
+      if (!idMap.has(String(k))) continue;
+      steps[idMap.get(String(k))] = { size_mm: +v?.size_mm || DEFAULT_THUMB_MM, offset_mm: Array.isArray(v?.offset_mm) ? [+v.offset_mm[0] || 0, +v.offset_mm[1] || 0] : [0, 0] };
+    }
+    p.annotations.push({ id: String(a.id || uuid()), lat: a.lat, lon: a.lon, title: String(a.title || ''), description: String(a.description || ''),
+      image: String(a.image || ''), original_filename: String(a.original_filename || ''), steps });
+  }
+  return p;
+}
+/** The config as exported (the contract with the renderer). */
+function exportConfig() {
+  const c = {
+    version: 1, name: state.name,
+    defaults: JSON.parse(JSON.stringify(state.defaults)),
+    steps: state.steps.map((s) => {
+      const o = { id: s.id, scale: s.scale, center: [round6(s.center[0]), round6(s.center[1])], crs: normCrs(s.crs) };
+      if (s.page && Object.keys(s.page).length) o.page = { ...s.page };
+      if (s.layout && Object.keys(s.layout).length) o.layout = { ...s.layout };
+      return o;
+    }),
+    annotations: state.annotations.map((a) => {
+      const steps = {};
+      for (const k of Object.keys(a.steps).sort((x, y) => x - y)) steps[k] = { size_mm: +a.steps[k].size_mm, offset_mm: a.steps[k].offset_mm.map((v) => Math.round(v * 10) / 10) };
+      const o = { id: a.id, lat: round6(a.lat), lon: round6(a.lon), title: a.title };
+      if (a.description) o.description = a.description;
+      o.image = a.image; o.original_filename = a.original_filename; o.steps = steps;
+      return o;
+    }),
+  };
+  return c;
+}
+const configJson = () => JSON.stringify(exportConfig(), null, 2);
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function exportZip() {
+  if (typeof fflate === 'undefined') return toast('The zip library failed to load: use Export JSON.');
+  const files = { 'config.json': fflate.strToU8(configJson()) };
+  const missing = [];
+  for (const a of state.annotations) {
+    const img = images.get(a.id);
+    if (!img) { missing.push(a.title || a.id); continue; }
+    files[a.image] = [new Uint8Array(await img.blob.arrayBuffer()), { level: 0 }];
+  }
+  const zip = fflate.zipSync(files, { level: 6 });
+  download(new Blob([zip], { type: 'application/zip' }), `plan-${slug(state.name)}.zip`);
+  toast(missing.length ? `Exported, but these images are missing: ${missing.join(', ')}` : `Exported plan-${slug(state.name)}.zip`);
+}
+function exportJson() {
+  download(new Blob([configJson()], { type: 'application/json' }), 'config.json');
+  if (state.annotations.length) toast('config.json exported. It refers to images that are only in the archive export.');
+}
+async function copyJson() {
+  try { await navigator.clipboard.writeText(configJson()); toast('Config JSON copied to the clipboard.'); }
+  catch (e) { toast('Copy failed: the clipboard is not available here.'); }
+}
+async function importFile(file) {
+  try {
+    let cfg, imgFiles = {};
+    const isZip = /\.zip$/i.test(file.name) || file.type.includes('zip');
+    if (isZip) {
+      if (typeof fflate === 'undefined') throw new Error('The zip library failed to load.');
+      const files = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+      const cfgPath = Object.keys(files).find((k) => /(^|\/)config\.json$/.test(k) && !k.startsWith('__MACOSX'));
+      if (!cfgPath) throw new Error('No config.json in the archive.');
+      const root = cfgPath.slice(0, cfgPath.length - 'config.json'.length);
+      cfg = JSON.parse(fflate.strFromU8(files[cfgPath]));
+      for (const [k, v] of Object.entries(files)) if (k.startsWith(root)) imgFiles[k.slice(root.length)] = v;
+    } else {
+      cfg = JSON.parse(await file.text());
+    }
+    const plan = normalisePlan(cfg);
+    const nImg = plan.annotations.filter((a) => imgFiles[a.image]).length;
+    const msg = `Replace the current plan with “${plan.name}” (${plan.steps.length} steps, ${plan.annotations.length} annotations` +
+      (isZip ? `, ${nImg} images` : '') + ')?\nThe current plan and its images will be removed from this browser.';
+    if (!confirm(msg)) return;
+    await replacePlan(plan, (a) => {
+      const u8 = imgFiles[a.image];
+      return u8 ? new Blob([u8], { type: MIME[extFor({}, a.image)] || 'application/octet-stream' }) : null;
+    });
+    const missing = plan.annotations.length - plan.annotations.filter((a) => images.has(a.id)).length;
+    toast(`Imported “${plan.name}”.` + (missing ? ` ${missing} annotation image(s) missing.` : ''));
+  } catch (e) {
+    console.error(e);
+    alert('Import failed: ' + e.message);
+  }
+}
+async function replacePlan(plan, blobFor) {
+  for (const id of [...images.keys()]) forgetImage(id);
+  await idbClear();
+  state = plan;
+  ui.selStep = 1; ui.selAnn = null; cancelPlacing();
+  for (const a of state.annotations) {
+    const blob = blobFor ? blobFor(a) : null;
+    if (!blob) continue;
+    try { images.set(a.id, await loadImage(blob)); await idbSet(a.id, blob); } catch (e) { console.warn(e); }
+  }
+  if (state.annotations.length) askPersist();
+  changed({ fit: true });
+}
+async function newPlan() {
+  if (!confirm('Start a new plan? This clears the current plan and its images from this browser (export it first to keep it).')) return;
+  try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
+  const c = map.getCenter();
+  const plan = defaultPlan();
+  plan.name = 'New plan';
+  plan.steps = [{ id: 1, scale: 25000, center: [round6(c.lat), round6(c.lng)], crs: autoCrs(25000, c.lat, c.lng) }];
+  await replacePlan(plan, null);
+}
+async function loadSaved() {
+  let raw = null;
+  try { raw = localStorage.getItem(LS_KEY); } catch (e) { storageNote = 'localStorage unavailable: nothing will be autosaved.'; }
+  try {
+    const prefs = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
+    if (prefs.price > 0) ui.price = prefs.price;
+    ui.showAll = !!prefs.showAll; ui.showThumbs = prefs.showThumbs !== false;
+  } catch (e) { /* ignore */ }
+  if (raw) {
+    try { state = normalisePlan(JSON.parse(raw)); } catch (e) { console.warn('Saved plan ignored', e); }
+  }
+  for (const a of state.annotations) {
+    const blob = await idbGet(a.id);
+    if (blob) { try { images.set(a.id, await loadImage(blob)); } catch (e) { /* ignore */ } }
+  }
+}
+
+// ---------------------------------------------------------------- map
+const map = L.map('map', { zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 }).setView(SYDNEY, 13);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
+map.createPane('thumbs').style.zIndex = 450;
+map.createPane('points').style.zIndex = 440;   // below the thumbnails, so a thumbnail sitting on its point can be grabbed
+const pointsRenderer = L.svg({ pane: 'points' });
+const framesLayer = L.layerGroup().addTo(map);
+const selFrameLayer = L.layerGroup().addTo(map);
+const annLayer = L.layerGroup().addTo(map);
+
+/** An image drawn on the map through an affine transform of 3 corners (top-left, top-right, bottom-left). */
+const AffineImage = L.Layer.extend({
+  initialize(url, corners, opts) { this._url = url; this._corners = corners; this._opts = opts || {}; },
+  onAdd(m) {
+    const img = this._img = L.DomUtil.create('img', 'ann-img leaflet-interactive leaflet-zoom-hide ' + (this._opts.className || ''));
+    img.src = this._url; img.draggable = false; img.width = 256; img.height = 256;
+    img.title = this._opts.title || '';
+    m.getPane('thumbs').appendChild(img);
+    if (this._opts.onMouseDown) L.DomEvent.on(img, 'mousedown', this._opts.onMouseDown);
+    L.DomEvent.disableClickPropagation(img);
+    m.on('zoomend viewreset', this._update, this);
+    this._update();
+  },
+  onRemove(m) { L.DomUtil.remove(this._img); m.off('zoomend viewreset', this._update, this); },
+  setCorners(c) { this._corners = c; if (this._map) this._update(); },
+  _update() {
+    const m = this._map, [tl, tr, bl] = this._corners.map((ll) => m.latLngToLayerPoint(ll));
+    const W = 256, H = 256;
+    this._img.style.transform = `matrix(${(tr.x - tl.x) / W},${(tr.y - tl.y) / W},${(bl.x - tl.x) / H},${(bl.y - tl.y) / H},${tl.x},${tl.y})`;
+  },
+});
+
+let suppressClickUntil = 0;
+let drag = null;   // active drag { kind: 'frame' | 'thumb', ... }
+
+function renderMap() {
+  framesLayer.clearLayers();
+  const cur = selStep();
+  const idx = cur ? state.steps.indexOf(cur) : -1;
+  state.steps.forEach((s, i) => {
+    if (s === cur) return;
+    const isPrev = i === idx - 1, isNext = i === idx + 1;
+    if (!isPrev && !isNext && !ui.showAll) return;
+    const g = stepGeom(s);
+    if (!g.outer) return;
+    const style = isPrev ? { color: '#1c7ed6', weight: 2, dashArray: '8 6', fill: false }
+      : isNext ? { color: '#868e96', weight: 1.5, opacity: 0.6, fill: false }
+      : { color: '#495057', weight: 1, opacity: 0.45, dashArray: '2 4', fill: false };
+    const poly = L.polygon(rectToLatLngs(g.proj, g.outer, 32), { ...style, interactive: true, bubblingMouseEvents: false })
+      .bindTooltip(`Step ${s.id}: ${fmtScale(s.scale)}${isPrev ? ' (previous)' : isNext ? ' (next)' : ''}`, { sticky: true });
+    poly.on('click', (e) => { if (ui.mode || ui.clickCentre) return onMapClick(e); selectStep(s.id, false); });
+    framesLayer.addLayer(poly);
+    const ll = g.proj.inverse([g.outer.x0, g.outer.y1]);
+    framesLayer.addLayer(L.marker([ll[1], ll[0]], { interactive: false, icon: L.divIcon({ className: 'steplabel', html: `${s.id}`, iconSize: [30, 14], iconAnchor: [-3, -2] }) }));
+  });
+  renderSelFrame();
+  renderAnnotations();
+}
+function renderSelFrame() {
+  selFrameLayer.clearLayers();
+  const cur = selStep();
+  if (!cur) return;
+  const g = stepGeom(cur);
+  if (!g.outer) return;
+  const n = g.pages.length > 16 ? 8 : 24;
+  for (const p of g.pages) {
+    const poly = L.polygon(rectToLatLngs(g.proj, p, n), { color: '#d6336c', weight: 2, fillColor: '#d6336c', fillOpacity: 0.06, className: 'frame' });
+    poly.on('mousedown', (e) => startFrameDrag(e, cur));
+    selFrameLayer.addLayer(poly);
+    const c = g.proj.inverse([(p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2]);
+    selFrameLayer.addLayer(L.marker([c[1], c[0]], { interactive: false, icon: L.divIcon({ className: 'pagelabel', html: String(p.n), iconSize: [30, 24] }) }));
+  }
+  const c = g.proj.inverse(g.proj.forward([cur.center[1], cur.center[0]]));
+  selFrameLayer.addLayer(L.circleMarker([c[1], c[0]], { radius: 3, color: '#d6336c', weight: 1, fillOpacity: 1, interactive: false }));
+}
+function renderAnnotations() {
+  annLayer.clearLayers();
+  const cur = selStep();
+  const g = cur ? stepGeom(cur) : null;
+  const warnIds = new Set(cur && g && g.outer ? annWarningsForStep(cur, g).flatMap((w) => [w.id, w.other]) : []);
+  for (const a of state.annotations) {
+    const onStep = cur && a.steps[cur.id] && g && g.outer;
+    const sel = a.id === ui.selAnn;
+    const pt = L.circleMarker([a.lat, a.lon], {
+      renderer: pointsRenderer, radius: onStep ? 5 : 4, color: sel ? '#d6336c' : '#212529', weight: 2,
+      fillColor: onStep ? '#fff' : '#adb5bd', fillOpacity: 1, bubblingMouseEvents: false,
+    }).bindTooltip(esc(a.title || 'untitled') + (onStep ? '' : ' (not on this step)'));
+    pt.on('click', () => { if (ui.mode) return; selectAnn(a.id); });
+    annLayer.addLayer(pt);
+    if (!onStep || !ui.showThumbs) continue;
+    const r = thumbRect(a, cur, g);
+    const inv = (x, y) => { const ll = g.proj.inverse([x, y]); return L.latLng(ll[1], ll[0]); };
+    const line = L.polyline([[a.lat, a.lon], inv(r.cx, r.cy)], { color: '#212529', weight: 1.5, interactive: false });
+    annLayer.addLayer(line);
+    const img = images.get(a.id);
+    const corners = [inv(r.x0, r.y1), inv(r.x1, r.y1), inv(r.x0, r.y0)];
+    if (img) {
+      const layer = new AffineImage(img.url, corners, {
+        className: (sel ? 'sel ' : '') + (warnIds.has(a.id) ? 'bad' : ''),
+        title: `${a.title}: ${Math.round(r.wmm)} × ${Math.round(r.hmm)} mm on paper. Drag to offset it from its point.`,
+        onMouseDown: (e) => startThumbDrag(e, a, cur, layer, line),
+      });
+      annLayer.addLayer(layer);
+    } else {
+      annLayer.addLayer(L.polygon(rectToLatLngs(g.proj, r, 4), { color: '#e8590c', weight: 1, dashArray: '3 3', fillOpacity: 0.1 })
+        .bindTooltip('Image missing'));
+    }
+  }
+}
+
+function startFrameDrag(e, step) {
+  if (ui.mode || e.originalEvent.button !== 0) return;
+  L.DomEvent.stop(e.originalEvent);
+  const g = stepGeom(step);
+  const p0 = g.proj.forward([e.latlng.lng, e.latlng.lat]);
+  const c0 = g.proj.forward([step.center[1], step.center[0]]);
+  const sx = e.originalEvent.clientX, sy = e.originalEvent.clientY;
+  map.dragging.disable();
+  drag = { kind: 'frame', moved: false, step, origCenter: step.center.slice(), origCrs: step.crs };
+  const move = (ev) => {
+    if (!drag.moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+    drag.moved = true;
+    const ll = map.mouseEventToLatLng(ev);
+    const p = g.proj.forward([ll.lng, ll.lat]);
+    const c = g.proj.inverse([c0[0] + p[0] - p0[0], c0[1] + p[1] - p0[1]]);
+    step.center = [round6(c[1]), round6(c[0])];   // CRS kept during the drag, fixed at the end
+    renderSelFrame();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+    map.dragging.enable();
+    if (drag.moved) {
+      const nc = step.center;
+      step.center = drag.origCenter; step.crs = drag.origCrs;
+      updateStep(step, { center: nc });
+      suppressClickUntil = Date.now() + 300;
+      changed();
+    }
+    drag = null;
+  };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+}
+function startThumbDrag(e, ann, step, layer, line) {
+  if (ui.mode || e.button !== 0) return;
+  L.DomEvent.stop(e);
+  const g = stepGeom(step);
+  const st = ann.steps[step.id];
+  const r0 = thumbRect(ann, step, g);
+  const m0 = map.mouseEventToLatLng(e);
+  const p0 = g.proj.forward([m0.lng, m0.lat]);
+  const sx = e.clientX, sy = e.clientY;
+  map.dragging.disable();
+  let moved = false;
+  const move = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+    moved = true;
+    const ll = map.mouseEventToLatLng(ev);
+    const p = g.proj.forward([ll.lng, ll.lat]);
+    let ox = (r0.cx + p[0] - p0[0] - r0.px) / g.s, oy = (r0.cy + p[1] - p0[1] - r0.py) / g.s;
+    if (Math.hypot(ox, oy) < 3) { ox = 0; oy = 0; }   // snap back onto the point
+    st.offset_mm = [Math.round(ox * 10) / 10, Math.round(oy * 10) / 10];
+    const r = thumbRect(ann, step, g);
+    const inv = (x, y) => { const q = g.proj.inverse([x, y]); return L.latLng(q[1], q[0]); };
+    layer.setCorners([inv(r.x0, r.y1), inv(r.x1, r.y1), inv(r.x0, r.y0)]);
+    line.setLatLngs([[ann.lat, ann.lon], inv(r.cx, r.cy)]);
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+    map.dragging.enable();
+    suppressClickUntil = Date.now() + 300;
+    if (moved) { ui.selAnn = ann.id; changed(); } else selectAnn(ann.id);
+  };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+}
+
+map.on('click', onMapClick);
+function onMapClick(e) {
+  if (Date.now() < suppressClickUntil) return;
+  if (ui.mode === 'move' && ui.moveAnn) { moveAnnTo(e.latlng); return; }
+  if (ui.mode === 'place' && ui.pending) { placePending(e.latlng); return; }
+  if (ui.mode) return;
+  const cur = selStep();
+  if (ui.clickCentre && cur) { updateStep(cur, { center: [e.latlng.lat, e.latlng.lng] }); changed(); }
+}
+function moveAnnTo(latlng) {
+  const a = annById(ui.moveAnn);
+  cancelMode();
+  if (!a) return;
+  a.lat = round6(latlng.lat); a.lon = round6(((latlng.lng + 540) % 360) - 180);
+  changed();
+}
+
+// ---------------------------------------------------------------- annotations
+function startPlacing(blobInfo) {
+  ui.pending = blobInfo; ui.mode = 'place';
+  document.body.classList.add('placing');
+  showBanner(`Click the map to place “${blobInfo.name}”`);
+}
+function cancelPlacing() {
+  if (ui.pending && !ui.pending.used) URL.revokeObjectURL(ui.pending.url);
+  ui.pending = null; ui.mode = null;
+  document.body.classList.remove('placing');
+  hideBanner();
+}
+async function placePending(latlng) {
+  const p = ui.pending;
+  p.used = true;
+  cancelPlacing();
+  const id = uuid();
+  const ext = extFor(p.blob, p.name);
+  const cur = selStep();
+  const a = {
+    id, lat: round6(latlng.lat), lon: round6(((latlng.lng + 540) % 360) - 180),
+    title: p.name.replace(/\.[^.]+$/, ''), description: '',
+    image: `images/${id}.${ext}`, original_filename: p.name,
+    steps: cur ? { [cur.id]: { size_mm: DEFAULT_THUMB_MM, offset_mm: [0, 0] } } : {},
+  };
+  images.set(id, { blob: p.blob, url: p.url, w: p.w, h: p.h });
+  state.annotations.push(a);
+  ui.selAnn = id;
+  askPersist();
+  const ok = await idbSet(id, p.blob);
+  if (!ok) toast('Image kept in memory only (IndexedDB unavailable): export the archive before closing the page.');
+  changed();
+  setTimeout(() => { const t = document.getElementById('annTitle'); if (t) { t.focus(); t.select(); } }, 50);
+}
+async function chooseImage(file, latlng) {
+  if (!file) return;
+  cancelMode();
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|heic|heif|avif|svg)$/i.test(file.name)) return toast('Not an image file.');
+  try {
+    const info = await loadImage(file);
+    const p = { blob: file, url: info.url, w: info.w, h: info.h, name: file.name };
+    if (latlng) { ui.pending = p; ui.mode = 'place'; placePending(latlng); } else startPlacing(p);
+  } catch (e) { alert(e.message); }
+}
+async function replaceImage(ann, file) {
+  if (!file) return;
+  try {
+    const info = await loadImage(file);
+    forgetImage(ann.id);
+    images.set(ann.id, info);
+    ann.image = `images/${ann.id}.${extFor(file, file.name)}`;
+    ann.original_filename = file.name;
+    await idbSet(ann.id, file);
+    changed();
+  } catch (e) { alert(e.message); }
+}
+function deleteAnn(id) {
+  const a = annById(id);
+  if (!a || !confirm(`Delete the annotation “${a.title || 'untitled'}”?`)) return;
+  state.annotations = state.annotations.filter((x) => x.id !== id);
+  forgetImage(id); idbDel(id);
+  if (ui.selAnn === id) ui.selAnn = null;
+  changed();
+}
+function selectAnn(id) {
+  ui.selAnn = id;
+  document.getElementById('secAnn').classList.remove('closed');
+  render();
+  document.querySelector('#annList li.sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+// ---------------------------------------------------------------- sidebar rendering
+const $ = (id) => document.getElementById(id);
+function render() { renderSide(); renderMap(); }
+function changed(opts = {}) {
+  saveSoon();
+  render();
+  if (opts.fit) fitStep();
+}
+function selectStep(id, fit = true) {
+  ui.selStep = +id;
+  render();
+  if (fit) fitStep();
+}
+function fitStep() {
+  const s = selStep();
+  if (!s) return;
+  const g = stepGeom(s);
+  if (!g.outer) { map.setView(s.center, map.getZoom()); return; }
+  map.fitBounds(L.latLngBounds(rectToLatLngs(g.proj, g.outer, 8)), { padding: [40, 40] });
+}
+function renderSide() {
+  $('planName').value = state.name;
+  renderStepList(); renderStepPanel(); renderDefaults(); renderAnnPanel(); renderSummary(); renderStorage();
+  $('chkClickCentre').checked = ui.clickCentre; $('chkShowAll').checked = ui.showAll; $('chkShowThumbs').checked = ui.showThumbs;
+  document.body.classList.toggle('clickcentre', ui.clickCentre);
+}
+function crsShort(code) {
+  const c = normCrs(code), n = +c.replace('EPSG:', '');
+  if ((n >= 7846 && n <= 7859) || (n >= 28348 && n <= 28358)) return 'MGA' + (n % 100) + (n < 10000 ? '' : '/94');
+  if (n === 3577 || n === 9473) return 'Albers' + (n === 3577 ? '' : '/2020');
+  if (n > 32600 && n <= 32760) return 'UTM' + (n % 100) + (n < 32700 ? 'N' : 'S');
+  if (n === 3857) return 'WebMerc';
+  return c;
+}
+function stepShort(s) {
+  const { page, layout } = eff(s);
+  return `${fmtScale(s.scale)} · ${layout.cols}×${layout.rows} ${page.size === 'custom' ? `${page.width_mm}×${page.height_mm}` : page.size} ${page.orientation === 'landscape' ? 'L' : 'P'} · ${crsShort(s.crs)}`;
+}
+function renderStepList() {
+  const ul = $('stepList');
+  ul.innerHTML = '';
+  state.steps.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.className = s.id === ui.selStep ? 'sel' : '';
+    const nw = stepWarnings(s).length;
+    li.innerHTML = `<span class="num">${s.id}</span><span class="desc">${esc(stepShort(s))}</span>` +
+      (nw ? `<span class="w" title="${nw} warning(s)">⚠${nw}</span>` : '') +
+      `<button class="small" data-act="up" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button>` +
+      `<button class="small" data-act="down" ${i === state.steps.length - 1 ? 'disabled' : ''} title="Move down">▼</button>` +
+      `<button class="small danger" data-act="del" title="Remove step">✕</button>`;
+    li.addEventListener('click', (e) => {
+      const act = e.target.dataset?.act;
+      if (!act) return selectStep(s.id);
+      e.stopPropagation();
+      const arr = state.steps.slice();
+      if (act === 'up' || act === 'down') {
+        const j = act === 'up' ? i - 1 : i + 1;
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+        ui.selStep = s.id; renumber(arr); changed();
+      } else if (act === 'del') {
+        if (!confirm(`Remove step ${s.id} (${fmtScale(s.scale)})?`)) return;
+        arr.splice(i, 1);
+        if (ui.selStep === s.id) ui.selStep = (arr[Math.min(i, arr.length - 1)] || {}).id;
+        renumber(arr); changed();
+      }
+    });
+    ul.appendChild(li);
+  });
+  if (!state.steps.length) ul.innerHTML = '<li class="muted">No steps yet: use “Add next step” or “Generate”.</li>';
+}
+
+/** Page/layout settings form, for the defaults (step = null) or as per-step overrides. */
+function settingsForm(container, step) {
+  const d = state.defaults;
+  const effv = step ? eff(step) : { page: d.page, layout: d.layout };
+  const isOv = (grp, key) => !!(step && step[grp] && key in step[grp]);
+  const sizeOpts = Object.keys(PAGE_SIZES).map((k) => `<option value="${k}">${k} (${PAGE_SIZES[k][0]}×${PAGE_SIZES[k][1]})</option>`).join('') + '<option value="custom">Custom…</option>';
+  const fields = [
+    ['page', 'size', 'Page size', `<select>${sizeOpts}</select>`],
+    ['page', 'width_mm', 'Sheet (mm)', null],
+    ['page', 'orientation', 'Orientation', '<select><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>'],
+    ['page', 'margin_mm', 'Margin (mm)', '<input type="number" min="0" step="1">'],
+    ['page', 'overlap_mm', 'Overlap (mm)', '<input type="number" min="0" step="1" title="Strip of map repeated on adjacent pages, for trimming or gluing">'],
+    ['layout', 'cols', 'Layout', null],
+  ];
+  container.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  const set = (grp, kv) => {
+    if (step) { step[grp] = Object.assign(step[grp] || {}, kv); }
+    else Object.assign(d[grp], kv);
+    changed();
+  };
+  const reset = (grp, keys) => {
+    if (!step || !step[grp]) return;
+    for (const k of keys) delete step[grp][k];
+    if (!Object.keys(step[grp]).length) delete step[grp];
+    changed();
+  };
+  const resetBtn = (grp, keys) => {
+    if (!keys.some((k) => isOv(grp, k))) return null;
+    const b = document.createElement('button');
+    b.className = 'reset'; b.textContent = '↺'; b.title = 'Use the default';
+    b.onclick = () => reset(grp, keys);
+    return b;
+  };
+  for (const [grp, key, label, html] of fields) {
+    const lab = document.createElement('span'); lab.className = 'lbl'; lab.textContent = label;
+    const cell = document.createElement('span'); cell.className = 'row';
+    if (key === 'width_mm') {
+      const custom = effv.page.size === 'custom';
+      cell.innerHTML = `<input type="number" min="50" step="1" ${custom ? '' : 'disabled'}> × <input type="number" min="50" step="1" ${custom ? '' : 'disabled'}>`;
+      const [w, h] = cell.querySelectorAll('input');
+      w.value = effv.page.width_mm; h.value = effv.page.height_mm;
+      w.onchange = () => set('page', { width_mm: +w.value || effv.page.width_mm });
+      h.onchange = () => set('page', { height_mm: +h.value || effv.page.height_mm });
+      if (isOv('page', 'width_mm') || isOv('page', 'height_mm')) cell.classList.add('ovr');
+    } else if (key === 'cols') {
+      cell.innerHTML = `<input type="number" min="1" max="20" step="1" style="width:50px"> cols × <input type="number" min="1" max="20" step="1" style="width:50px"> rows`;
+      const [c, r] = cell.querySelectorAll('input');
+      c.value = effv.layout.cols; r.value = effv.layout.rows;
+      c.onchange = () => set('layout', { cols: Math.max(1, Math.min(20, Math.round(+c.value) || 1)) });
+      r.onchange = () => set('layout', { rows: Math.max(1, Math.min(20, Math.round(+r.value) || 1)) });
+      if (isOv('layout', 'cols') || isOv('layout', 'rows')) cell.classList.add('ovr');
+      const rb = resetBtn('layout', ['cols', 'rows']); if (rb) cell.appendChild(rb);
+    } else {
+      cell.innerHTML = html;
+      const el = cell.firstElementChild;
+      el.value = effv[grp][key];
+      el.onchange = () => {
+        if (key === 'size') {
+          if (el.value === 'custom') set('page', { size: 'custom' });
+          else set('page', { size: el.value, width_mm: PAGE_SIZES[el.value][0], height_mm: PAGE_SIZES[el.value][1] });
+        } else if (el.type === 'number') set(grp, { [key]: Math.max(0, +el.value || 0) });
+        else set(grp, { [key]: el.value });
+      };
+      if (isOv(grp, key)) cell.classList.add('ovr');
+      const rb = resetBtn(grp, key === 'size' ? ['size', 'width_mm', 'height_mm'] : [key]); if (rb) cell.appendChild(rb);
+    }
+    grid.append(lab, cell);
+  }
+  container.appendChild(grid);
+  if (step) {
+    const note = document.createElement('div');
+    note.className = 'small muted mt';
+    note.innerHTML = 'Fields in pink override the defaults for this step only (↺ to reset).';
+    container.appendChild(note);
+  }
+}
+
+function renderStepPanel() {
+  const body = $('stepBody');
+  const s = selStep();
+  if (!s) { $('stepTitle').textContent = 'Selected step'; body.innerHTML = '<span class="muted">No step selected.</span>'; return; }
+  $('stepTitle').textContent = `Step ${s.id} of ${state.steps.length}`;
+  const g = stepGeom(s);
+  const auto = autoCrs(s.scale, s.center[0], s.center[1]);
+  const isAuto = normCrs(s.crs) === auto;
+  const crsKnown = !!CRS_DEFS[normCrs(s.crs)];
+  const scaleOpts = COMMON_SCALES.map((v) => `<option value="${fmtScale(v)}">`).join('');
+  const crsOpts = Object.entries(CRS_DEFS).filter(([k]) => /^EPSG:(78|3577|9473|283|3857)/.test(k)).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
+  body.innerHTML = `
+    <div class="grid">
+      <span class="lbl">Scale</span>
+      <span class="row"><input id="inScale" list="scaleList" style="width:120px" value="${fmtScale(s.scale)}"><datalist id="scaleList">${scaleOpts}</datalist>
+        <span class="muted">${fmtCm(s.scale)}</span></span>
+      <span class="lbl">Centre</span>
+      <span class="row"><input id="inLat" type="number" step="0.0001" style="width:95px" value="${s.center[0]}">
+        <input id="inLon" type="number" step="0.0001" style="width:95px" value="${s.center[1]}"></span>
+      <span class="lbl"></span>
+      <span class="row"><button class="small" id="btnCentreView" title="Put the step's centre at the centre of the map view">Centre on map view</button>
+        <button class="small" id="btnCentrePrev" ${state.steps.indexOf(s) > 0 ? '' : 'disabled'} title="Same centre as the previous step">Same as previous</button></span>
+      <span class="lbl">CRS</span>
+      <span class="row"><input id="inCrs" list="crsList" style="width:110px" value="${esc(s.crs)}"><datalist id="crsList">${crsOpts}</datalist>
+        <label class="small" title="MGA zone of the centre below 1:1,000,000, Australian Albers from 1:1,000,000 (WGS 84 / UTM outside Australia)"><input type="checkbox" id="chkAutoCrs" ${isAuto ? 'checked' : ''}> auto</label></span>
+      <span class="lbl"></span><span class="small muted">${crsKnown ? esc(CRS_DEFS[normCrs(s.crs)].name) : 'unknown to the planner'}${isAuto ? '' : ` · auto would be ${auto}`}</span>
+    </div>
+    <table class="info mt">
+      <tr><td>Scale</td><td><b>${fmtScale(s.scale)}</b> · ${fmtCm(s.scale)}</td></tr>
+      <tr><td>Printable / page</td><td>${fmtInt(g.pw)} × ${fmtInt(g.ph)} mm (${g.paper.w}×${g.paper.h} sheet, ${g.margin} mm margins)</td></tr>
+      ${g.outer ? `<tr><td>Ground / page</td><td>${fmtDist(g.pw * g.s)} × ${fmtDist(g.ph * g.s)}</td></tr>
+      <tr><td>Ground / layout</td><td>${fmtDist(g.totW * g.s)} × ${fmtDist(g.totH * g.s)} (${g.cols}×${g.rows} pages${g.overlap ? `, ${g.overlap} mm overlap` : ''})</td></tr>
+      <tr><td>Print size</td><td>${fmtInt(g.cols * g.paper.w)} × ${fmtInt(g.rows * g.paper.h)} mm of paper</td></tr>` : ''}
+      ${state.steps.indexOf(s) > 0 ? `<tr><td>Zoom-out</td><td>×${+(s.scale / state.steps[state.steps.indexOf(s) - 1].scale).toPrecision(3)} from step ${s.id - 1}</td></tr>` : ''}
+    </table>
+    <div id="stepWarn"></div>
+    <details class="mt" ${s.page || s.layout ? 'open' : ''}><summary>Page &amp; layout for this step</summary><div id="stepSettings" class="mt"></div></details>`;
+  const warns = stepWarnings(s);
+  $('stepWarn').innerHTML = warns.length ? `<ul class="warnings">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '<div class="okmsg small mt">✓ No warnings</div>';
+  settingsForm($('stepSettings'), s);
+  $('inScale').onchange = (e) => {
+    const v = parseScale(e.target.value);
+    if (!v) { toast('Scale not understood: try 25000, 1:25,000, 25k or 2.5M'); e.target.value = fmtScale(s.scale); return; }
+    updateStep(s, { scale: v }); changed();
+  };
+  const setCentre = () => {
+    const lat = +$('inLat').value, lon = +$('inLon').value;
+    if (!(Math.abs(lat) <= 85 && Math.abs(lon) <= 180)) { toast('Latitude must be within ±85° and longitude within ±180°'); return render(); }
+    updateStep(s, { center: [lat, lon] }); changed();
+  };
+  $('inLat').onchange = setCentre; $('inLon').onchange = setCentre;
+  $('btnCentreView').onclick = () => { const c = map.getCenter(); updateStep(s, { center: [c.lat, c.lng] }); changed(); };
+  $('btnCentrePrev').onclick = () => { const p = state.steps[state.steps.indexOf(s) - 1]; updateStep(s, { center: p.center.slice() }); changed(); };
+  $('inCrs').onchange = (e) => { s.crs = normCrs(e.target.value) || auto; changed(); };
+  $('chkAutoCrs').onchange = (e) => {
+    if (e.target.checked) s.crs = auto;
+    else { const alt = s.scale >= 1e6 ? (isAustralia(...s.center) ? 'EPSG:' + (7800 + Math.min(59, Math.max(46, utmZone(s.center[1])))) : 'EPSG:3857') : 'EPSG:3577'; s.crs = alt; }
+    changed();
+  };
+}
+function renderDefaults() { settingsForm($('defaultsBody'), null); }
+
+function renderSummary() {
+  let pages = 0;
+  for (const s of state.steps) { const { layout } = eff(s); pages += Math.max(1, layout.cols) * Math.max(1, layout.rows); }
+  const sizes = new Set(state.steps.map((s) => { const { page } = eff(s); return page.size === 'custom' ? `${page.width_mm}×${page.height_mm} mm` : page.size; }));
+  $('planSummary').innerHTML = `
+    <tr><td>Steps</td><td>${state.steps.length}${state.steps.length ? ` (${fmtScale(state.steps[0].scale)} → ${fmtScale(state.steps[state.steps.length - 1].scale)})` : ''}</td></tr>
+    <tr><td>Pages</td><td><b>${pages}</b> ${[...sizes].join(', ')}</td></tr>
+    <tr><td>Print cost</td><td><b>${fmtMoney(pages * ui.price)}</b> at <input id="inPrice" type="number" step="0.01" min="0" style="width:60px" value="${ui.price}"> $/page single-sided</td></tr>
+    <tr><td>Annotations</td><td>${state.annotations.length}</td></tr>`;
+  $('inPrice').onchange = (e) => { ui.price = Math.max(0, +e.target.value || 0); saveNow(); renderSummary(); };
+}
+function renderStorage() {
+  const parts = [];
+  if (storageNote) parts.push('⚠ ' + storageNote);
+  if (!idb) parts.push('⚠ IndexedDB unavailable: images are kept in memory only until you export.');
+  if (!parts.length) parts.push('Autosaved in this browser (plan in localStorage, images in IndexedDB).');
+  $('storageStatus').innerHTML = parts.map(esc).join('<br>');
+}
+
+function renderAnnPanel() {
+  const ul = $('annList');
+  const cur = selStep();
+  ul.innerHTML = '';
+  for (const a of state.annotations) {
+    const li = document.createElement('li');
+    li.className = a.id === ui.selAnn ? 'sel' : '';
+    const img = images.get(a.id);
+    const nSteps = Object.keys(a.steps).length;
+    li.innerHTML = `${img ? `<img src="${img.url}" alt="">` : '<img alt="">'}<div class="t"><div><b>${esc(a.title || 'untitled')}</b></div>
+      <div class="small muted">${nSteps ? `steps ${Object.keys(a.steps).sort((x, y) => x - y).join(', ')}` : 'not on any step'}${cur && a.steps[cur.id] ? '' : ' · not on this step'}</div></div>`;
+    li.onclick = () => {
+      ui.selAnn = ui.selAnn === a.id ? null : a.id;
+      render();
+      if (ui.selAnn) map.panTo([a.lat, a.lon]);
+    };
+    ul.appendChild(li);
+  }
+  if (!state.annotations.length) ul.innerHTML = '<li class="muted small" style="cursor:default">No annotations yet.</li>';
+  renderAnnEdit();
+}
+function renderAnnEdit() {
+  const box = $('annEdit');
+  const a = annById(ui.selAnn);
+  if (!a) { box.innerHTML = ''; return; }
+  const img = images.get(a.id);
+  const cur = selStep();
+  const stepWarn = {};
+  for (const s of state.steps) {
+    if (!a.steps[s.id]) continue;
+    const ws = annWarningsForStep(s).filter((w) => w.id === a.id || w.other === a.id);
+    if (ws.length) stepWarn[s.id] = ws;
+  }
+  const rows = state.steps.map((s) => {
+    const st = a.steps[s.id];
+    const covers = stepCoversPoint(s, a.lat, a.lon);
+    const w = stepWarn[s.id];
+    return `<tr class="${cur && s.id === cur.id ? 'cur' : ''}">
+      <td><label><input type="checkbox" data-step="${s.id}" ${st ? 'checked' : ''}> ${s.id}</label></td>
+      <td class="small">${fmtScale(s.scale)}${covers ? '' : ' <span class="muted" title="The point is outside this step’s frame">(outside)</span>'}</td>
+      <td>${st ? `<input type="number" min="5" max="400" step="1" data-size="${s.id}" style="width:52px" value="${st.size_mm}"> mm` : ''}</td>
+      <td class="small">${st ? (st.offset_mm[0] || st.offset_mm[1] ? `↗ ${st.offset_mm[0]}, ${st.offset_mm[1]} <button class="reset" data-reset="${s.id}" title="Back onto the point">↺</button>` : 'on point') : ''}</td>
+      <td>${w ? `<span class="w" style="color:var(--warn)" title="${esc(w.map((x) => x.text).join('\n'))}">⚠</span>` : ''}</td></tr>`;
+  }).join('');
+  box.innerHTML = `<div class="annedit">
+    ${img ? `<img class="thumb" src="${img.url}" alt="">` : '<div class="warnings"><li>Image missing from this browser. Replace it, or import the archive again.</li></div>'}
+    <div class="grid">
+      <span class="lbl">Title</span><input id="annTitle" type="text" value="${esc(a.title)}">
+      <span class="lbl">Description</span><span><textarea id="annDesc" rows="2" maxlength="${MAX_DESC}">${esc(a.description)}</textarea>
+        <div class="counter" id="annCounter"></div></span>
+      <span class="lbl">Point</span><span class="small">${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}</span>
+      <span class="lbl">Image</span><span class="small">${esc(a.original_filename)}${img ? ` · ${img.w}×${img.h}px` : ''}
+        <button class="small" id="btnReplaceImg">Replace…</button></span>
+    </div>
+    <div class="row mt"><b>Steps</b><button class="small" id="btnAllSteps">Show on all steps that cover this point</button></div>
+    <table class="annsteps"><tr><th></th><th>Scale</th><th>Size</th><th title="Offset on paper, mm, x right and y up. Drag the thumbnail on the map to set it.">Offset</th><th></th></tr>${rows}</table>
+    ${Object.keys(stepWarn).length ? `<ul class="warnings">${Object.entries(stepWarn).map(([k, ws]) => ws.map((w) => `<li>Step ${k}: ${esc(w.text)}</li>`).join('')).join('')}</ul>` : ''}
+    <div class="small muted mt">Size = long side of the printed thumbnail. Drag the thumbnail on the map to move it away from its point (a leader line is printed).</div>
+    <div class="row mt"><button class="small" id="btnZoomAnn">Zoom to</button><button class="small" id="btnMoveAnn">Move point…</button>
+      <span style="flex:1"></span><button class="small danger" id="btnDelAnn">Delete</button></div>
+  </div>`;
+  const counter = () => {
+    const n = $('annDesc').value.length;
+    $('annCounter').textContent = `${n} / ${MAX_DESC}`;
+    $('annCounter').classList.toggle('over', n >= MAX_DESC);
+  };
+  counter();
+  $('annTitle').onchange = (e) => { a.title = e.target.value.trim(); changed(); };
+  $('annDesc').oninput = counter;
+  $('annDesc').onchange = (e) => { a.description = e.target.value.slice(0, MAX_DESC); changed(); };
+  $('btnReplaceImg').onclick = () => $('fileReplaceImage').click();
+  $('btnAllSteps').onclick = () => {
+    let n = 0;
+    for (const s of state.steps) if (!a.steps[s.id] && stepCoversPoint(s, a.lat, a.lon)) { a.steps[s.id] = { size_mm: DEFAULT_THUMB_MM, offset_mm: [0, 0] }; n++; }
+    toast(n ? `Added to ${n} more step(s).` : 'No other step covers this point.');
+    changed();
+  };
+  box.querySelectorAll('input[data-step]').forEach((el) => el.onchange = () => {
+    const k = +el.dataset.step;
+    if (el.checked) a.steps[k] = { size_mm: DEFAULT_THUMB_MM, offset_mm: [0, 0] }; else delete a.steps[k];
+    changed();
+  });
+  box.querySelectorAll('input[data-size]').forEach((el) => el.onchange = () => {
+    a.steps[+el.dataset.size].size_mm = Math.max(5, Math.min(400, +el.value || DEFAULT_THUMB_MM)); changed();
+  });
+  box.querySelectorAll('button[data-reset]').forEach((el) => el.onclick = () => { a.steps[+el.dataset.reset].offset_mm = [0, 0]; changed(); });
+  $('btnZoomAnn').onclick = () => map.setView([a.lat, a.lon], Math.max(map.getZoom(), 14));
+  $('btnMoveAnn').onclick = () => {
+    cancelMode();
+    ui.mode = 'move'; ui.moveAnn = a.id; document.body.classList.add('placing');
+    showBanner(`Click the map to move the point of “${a.title || 'untitled'}”`);
+  };
+  $('btnDelAnn').onclick = () => deleteAnn(a.id);
+}
+
+// ---------------------------------------------------------------- banners & toasts
+function showBanner(text) { $('bannerText').textContent = text; $('banner').style.display = 'block'; }
+function hideBanner() { $('banner').style.display = 'none'; }
+let toastTimer;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500); }
+function cancelMode() {
+  if (ui.mode === 'move') { ui.mode = null; ui.moveAnn = null; document.body.classList.remove('placing'); hideBanner(); }
+  else cancelPlacing();
+}
+
+// ---------------------------------------------------------------- wiring
+function wire() {
+  if (location.protocol === 'file:') $('fileBanner').style.display = 'block';
+  document.querySelectorAll('section > h2').forEach((h) => h.onclick = () => h.parentElement.classList.toggle('closed'));
+  $('planName').onchange = (e) => { state.name = e.target.value.trim() || 'Untitled plan'; changed(); };
+  document.querySelectorAll('[data-next]').forEach((b) => b.onclick = () => {
+    let f = b.dataset.next;
+    if (f === 'custom') { f = prompt('Zoom-out factor for the next step (e.g. 3):', '3'); if (f === null) return; }
+    f = parseFloat(f);
+    if (!(f > 0)) return toast('Invalid factor.');
+    addNextStep(f);
+  });
+  $('btnDupStep').onclick = () => addNextStep(1);
+  $('btnGenerate').onclick = () => {
+    if (state.steps.length && !confirm('Replace all steps with the 8-step plan (1:2,500 → 1:10,000,000) around the current map centre? Annotations keep their settings for step numbers 1–8.')) return;
+    const c = map.getCenter();
+    state.steps = PLAN_SCALES.map((scale, i) => ({ id: i + 1, scale, center: [round6(c.lat), round6(c.lng)], crs: autoCrs(scale, c.lat, c.lng) }));
+    for (const a of state.annotations) for (const k of Object.keys(a.steps)) if (+k > state.steps.length) delete a.steps[k];
+    ui.selStep = 1;
+    changed({ fit: true });
+  };
+  $('btnExportZip').onclick = exportZip;
+  $('btnExportJson').onclick = exportJson;
+  $('btnCopyJson').onclick = copyJson;
+  $('btnImport').onclick = () => $('fileImport').click();
+  $('fileImport').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };
+  $('btnNew').onclick = newPlan;
+  $('btnAddAnn').onclick = () => $('fileImage').click();
+  $('fileImage').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; chooseImage(f); };
+  $('fileReplaceImage').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; const a = annById(ui.selAnn); if (a && f) replaceImage(a, f); };
+  $('chkClickCentre').onchange = (e) => { ui.clickCentre = e.target.checked; document.body.classList.toggle('clickcentre', ui.clickCentre); };
+  $('chkShowAll').onchange = (e) => { ui.showAll = e.target.checked; saveNow(); renderMap(); };
+  $('chkShowThumbs').onchange = (e) => { ui.showThumbs = e.target.checked; saveNow(); renderMap(); };
+  $('btnFit').onclick = fitStep;
+  $('bannerCancel').onclick = cancelMode;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') cancelMode();
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const i = state.steps.indexOf(selStep());
+    if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); selectStep(state.steps[i - 1].id); }
+    if (e.key === 'ArrowDown' && i >= 0 && i < state.steps.length - 1) { e.preventDefault(); selectStep(state.steps[i + 1].id); }
+  });
+  // Drag and drop: an image on the map adds an annotation there; a .zip / .json anywhere imports a plan.
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dragDepth++; $('dropzone').style.display = 'flex'; });
+  document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('dropzone').style.display = 'none'; } });
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; $('dropzone').style.display = 'none';
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (/\.(zip|json)$/i.test(f.name) || /zip|json/.test(f.type)) return importFile(f);
+    const overMap = $('map').contains(e.target) || e.target === $('dropzone');
+    chooseImage(f, overMap ? map.mouseEventToLatLng(e) : null);
+  });
+}
+
+// ---------------------------------------------------------------- self-tests (append #test to the URL)
+function selfTest() {
+  const out = [];
+  const ok = (cond, msg) => out.push((cond ? '✓ ' : '✗ ') + msg);
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const saved = state, savedSel = ui.selStep;
+  state = defaultPlan();
+  const s1 = state.steps[0], g1 = stepGeom(s1);
+  ok(near(g1.totW * g1.s, 1385, 1e-6) && near(g1.totH * g1.s, 2000, 1e-6), '2×2 A3 portrait at 1:2,500 = 1.385 × 2 km');
+  ok(g1.pages.length === 4 && g1.pages[1].c === 1 && g1.pages[2].r === 1, 'pages row-major');
+  ok(s1.crs === 'EPSG:7856' && state.steps[5].crs === 'EPSG:3577', 'auto CRS: MGA56 then Albers');
+  ok(parseScale('25k') === 25000 && parseScale('1:2,500') === 2500 && parseScale('2.5M') === 2500000, 'parseScale');
+  ok(fmtCm(25000) === '1 cm = 250 m' && fmtCm(10000000) === '1 cm = 100 km', 'fmtCm');
+  const s8 = state.steps[7], g8 = stepGeom(s8);
+  ok(near(g8.totW * g8.s, 8000e3, 1) && near(g8.totH * g8.s, 5540e3, 1), 'landscape override at 1:10M = 8000 × 5540 km');
+  ok(state.steps.every((s) => !stepWarnings(s).some((w) => /previous/.test(w))), 'default plan: every frame contains the previous one');
+  const ovs = { ...s1, page: { overlap_mm: 10 } }, go = stepGeom(ovs);
+  ok(near(go.totW, 2 * 277 - 10, 1e-9) && near(go.pages[1].x0 - go.pages[0].x0, 267 * go.s, 1e-6), 'overlap shifts pages by printable − overlap');
+  const rt = g1.proj.inverse(g1.proj.forward([151.2, -33.8]));
+  ok(near(rt[0], 151.2, 1e-9) && near(rt[1], -33.8, 1e-9), 'proj round trip');
+  state.annotations = [{ id: 't', lat: s1.center[0], lon: s1.center[1], title: 'T', steps: { 1: { size_mm: 40, offset_mm: [0, 0] } } }];
+  ok(annWarningsForStep(s1).some((w) => /page join/.test(w.text)), 'thumbnail on the centre crosses a page join');
+  state.annotations[0].steps[1].offset_mm = [-100, 100];
+  ok(!annWarningsForStep(s1).length, 'offset thumbnail inside page 1: no warning');
+  state.annotations[0].steps[1].offset_mm = [-265, 100];
+  ok(annWarningsForStep(s1).some((w) => /margin/.test(w.text)), 'thumbnail past the frame edge: margin warning');
+  const arr = state.steps.slice(); [arr[0], arr[1]] = [arr[1], arr[0]];
+  renumber(arr);
+  ok(state.steps[1].scale === 2500 && state.annotations[0].steps[2] && !state.annotations[0].steps[1], 'renumber remaps annotation steps');
+  const rtCfg = normalisePlan(JSON.parse(JSON.stringify(exportConfig())));
+  ok(rtCfg.steps.length === 8 && rtCfg.annotations[0].steps[2].offset_mm[0] === -265, 'export → normalise round trip');
+  state = saved; ui.selStep = savedSel;
+  console.log(out.join('\n'));
+  const fails = out.filter((l) => l.startsWith('✗')).length;
+  toast(fails ? `Self-test: ${fails} failure(s), see console` : `Self-test: all ${out.length} passed`);
+  window.__selfTest = { out, fails };
+}
+
+// ---------------------------------------------------------------- start
+(async function start() {
+  wire();
+  await loadSaved();
+  if (!stepById(ui.selStep)) ui.selStep = state.steps[0]?.id || 1;
+  render();
+  fitStep();
+  if (location.hash === '#test') selfTest();
+})();
+</script>
+</body>
+</html>
