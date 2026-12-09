@@ -97,10 +97,13 @@ It will be good to build a tool for that, accepting my input and allowing me to 
 Whatever the way the export is working it will need, in this example to produce the 32 pages, in 32 different documents for now (will be assemble in a later stage for print) it should take my input at each step: WHERE is the center or what is the boundary box of that 2x2 layout. A web ui to choose that would be great.
 
 I want to be able to add some thumbnails of choosen item at specific location. I envision that the user will be given the option to upload images and link it to a point on the map of one step, adding a title and an optional short description. Plus maybe the option to replicate it on the map of other steps (if the map cover the location).
+Extra precision #1 on the thumbnails part: I realised that user may upload BIG images, but for the usage we need only small thumbnails. Those image are unecessarily heavy to manipulate. hence the tool would need to resize the images to much a smaller size.
+Extra precision #2 on the thumbnails part: need an option to enable/disable the displaying of the thumbnail and the dot on the map for each step where the point is inside the map. (mainly to prevent several close dots to be cramped on a step at smaller scale)
 
 good to have those little things:
 
 - display in the map the box of the previous step map
+- allow re-centre of the map box (or frame) by dragging it. But at the same time it may be handy to have the option to disable the feature to allow user to simply move on the map (using the same dragging techniq) or using a different user action that won't conflict.
 - display scale (ratio syntax and 1cm=x syntax)
 
 From a previous research it appears that the tool QGIS is a good candidate to achieve that.
@@ -186,7 +189,7 @@ Features:
 - **Info panel:**
   - scale as a ratio (`1:25,000`) and as `1 cm = 250 m`;
   - ground size of one page and of the whole layout;
-  - page count and print-cost estimate across all steps ($1.54/page single-sided).
+  - page count across all steps.
 - **Warnings:**
   - a step whose frame doesn't fully contain the previous step's frame;
   - an unknown CRS, or a CRS whose valid area doesn't cover the frame.
