@@ -111,8 +111,8 @@ From a previous research it appears that the tool QGIS is a good candidate to ac
 
 Two independent parts connected by a **plan archive** (`config.json` + `images/`), which is the contract and can be reused for future maps:
 
-1. **Part 1 – Planner (web, GitHub Pages):** pick the layout, scales and centre of each step visually, and add image annotations (thumbnails at map locations); exports the plan archive.
-2. **Part 2 – Renderer (local, MacBook Pro):** reads the plan archive, downloads the data, renders one PDF per page with QGIS, including the thumbnails.
+1. **Part 1 - Planner (web, GitHub Pages):** pick the layout, scales and centre of each step visually, and add image annotations (thumbnails at map locations); exports the plan archive.
+2. **Part 2 - Renderer (local, MacBook Pro):** reads the plan archive, downloads the data, renders one PDF per page with QGIS, including the thumbnails.
 
 ### Key principle: store intent, not boxes
 
@@ -172,7 +172,7 @@ plan-sydney.zip         (format suggested, see below)
 - Archive format is an implementation choice. **Suggestion:** zip, because it opens easily on macOS/Windows and in Python (`zipfile`), and **fflate** can build and read it in the browser (~8 KB gz, `zipSync` / `unzipSync`; store JPEGs uncompressed). Tar or another format is fine if implementation reveals a reason.
 - Also offer **Download JSON only**, for plans without images.
 
-### Part 1 – Planner (HTML tool)
+### Part 1 - Planner (HTML tool)
 
 Style: Simon Willison's "HTML tools" (https://simonwillison.net/2025/Dec/10/html-tools/): a single `index.html` with inline JS/CSS, no build step, libraries from a CDN (e.g. Leaflet, proj4js, an archive library, an IndexedDB helper), hosted on GitHub Pages. Everything runs client-side: images never leave the browser except in the exported archive.
 
@@ -221,23 +221,23 @@ Features:
   - thumbnail falls in the margin or outside the frame;
   - thumbnails overlap each other.
 
-### Part 2 – Renderer (local, QGIS)
+### Part 2 - Renderer (local, QGIS)
 
 - **Run QGIS from a script, not the GUI.** A PyQGIS script (run with QGIS's bundled Python; install QGIS with `brew install --cask qgis`):
-  1. extracts the plan archive and reads `config.json`;
+  1. extracts the plan archive and reads `<planner_export>.json` or `<planner_export>.zip`;
   2. computes the page extents in each step's CRS;
   3. builds a print layout from a template `.qgz` (fixed scale, page size, margins, plus a scale bar with the ratio and the "1 cm = x" text, page/step label and attribution);
   4. exports **one PDF per page**: `step{N}-page{M}.pdf`, 32 files for the chosen approach. Assembly for print comes later.
 - **Data per scale band (Sydney example):**
-  - 1:2,500 – 1:250,000:
+  - 1:2,500 - 1:250,000:
     - start from the Geofabrik `australia-latest.osm.pbf` (~980 MB);
-    - clip it with `osmium extract` to a box covering all detailed steps (~300 x 400 km, est. 100–200 MB);
+    - clip it with `osmium extract` to a box covering all detailed steps (~300 x 400 km, est. 100-200 MB);
     - convert it once to GeoPackage with `ogr2ogr` (reading `.pbf` directly in QGIS is slow).
-  - 1:1,000,000 – 1:2,500,000: OSM filtered to major features (`osmium tags-filter`: motorway/trunk/primary roads, places, admin boundaries, large water), or Natural Earth.
+  - 1:1,000,000 - 1:2,500,000: OSM filtered to major features (`osmium tags-filter`: motorway/trunk/primary roads, places, admin boundaries, large water), or Natural Earth.
   - 1:10,000,000: **Natural Earth 1:10m** (made for this scale). Don't download raw OSM for Australia's neighbours (~4 GB, useless detail).
-- **Resources:**
-  - total download ~1.3 GB, plan for 20–30 GB of free disk;
-  - osmium clip ~1–2 min, gpkg conversion ~5–15 min;
+- **Napkin math for requirements:**
+  - total download ~1.3 GB, plan for 20-30 GB of free disk;
+  - osmium clip ~1-2 min, gpkg conversion ~5-15 min;
   - QGIS uses < 8 GB RAM;
   - filter data at small scales, or a page could take minutes to render.
 - **Rendering approach, still to decide: prototype both on one page, then pick.**
