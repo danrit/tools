@@ -146,8 +146,9 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
     { "id": "3f9c…e1", "lat": -33.87, "lon": 151.21,
       "title": "Home", "description": "…",
       "image": "images/3f9c…e1.jpg", "original_filename": "IMG_1234.HEIC",
-      "steps": { "1": { "size_mm": 60, "offset_mm": [0, 0] },
-                 "6": { "size_mm": 25, "offset_mm": [40, -30] } } }
+      "steps": { "1": { "enabled": true,  "size_mm": 60, "offset_mm": [0, 0] },
+                 "6": { "enabled": true,  "size_mm": 25, "offset_mm": [40, -30] },
+                 "7": { "enabled": false, "size_mm": 15, "offset_mm": [0, 0] } } }
   ]
 }
 ```
@@ -159,8 +160,11 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
 - The config is about geometry and content only. Data sources and styling are Part 2's choice, made from the scale.
 - `annotations` (details in "Image annotations" below):
   - each one is a **geographic point**, not tied to a single step;
-  - `steps` maps each step id where it appears to its print settings there: `size_mm` = thumbnail long side on paper; `offset_mm` = [x right, y up] from the point to the thumbnail centre on paper, drawn with a leader line when non-zero;
-  - `image` is a path inside the archive.
+  - `steps` maps each step id whose frame covers the point to its settings there:
+    - `enabled` = whether the dot **and** the thumbnail are drawn on that step (toggled together). A disabled entry keeps its `size_mm` / `offset_mm`, so re-enabling restores them. The renderer skips disabled entries and steps with no entry;
+    - `size_mm` = thumbnail long side on paper;
+    - `offset_mm` = [x right, y up] from the point to the thumbnail centre on paper, drawn with a leader line when non-zero;
+  - `image` is a path inside the archive. It is the **already-resized** thumbnail (see "Image handling"), never the original upload.
 
 ### Plan archive
 
@@ -168,7 +172,7 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
 plan-sydney.zip         (format suggested, see below)
 ├── config.json
 └── images/
-    ├── 3f9c…e1.jpg        (named by annotation id or content hash; original filename kept in the JSON)
+    ├── 3f9c…e1.jpg        (resized thumbnail, ~500 px long side; named by annotation id or content hash; original filename kept in the JSON)
     └── …
 ```
 
@@ -184,7 +188,7 @@ Features:
 - **Settings:** page size presets (A4/A3/A2 + custom), orientation, margins, overlap, layout (cols x rows), CRS. Editable as global defaults and as per-step overrides.
 - **Map frames:**
   - selected step: its page grid drawn with page numbers;
-  - re-centre by dragging the frame or by clicking the map;
+  - re-centre by dragging the frame (see "Map interaction modes" below);
   - previous step's frame shown dashed, next step's frame shown faintly.
 - **Info panel:**
   - scale as a ratio (`1:25,000`) and as `1 cm = 250 m`;
@@ -203,19 +207,41 @@ Features:
   - "New plan" clears localStorage and IndexedDB, after asking for confirmation.
 - **OSM tile usage policy:** show the attribution and don't pre-fetch or cache tiles. The page must be served over http(s) (GitHub Pages; `python3 -m http.server` locally), not opened as `file://`, because the tile server blocks requests that have no Referer.
 
+#### Map interaction modes (Part 1)
+
+The map has several competing mouse/touch gestures (pan, drag frame, place a point, drag a thumbnail). They are separated explicitly:
+
+- **Move frame** toggle in the toolbar, **default ON**:
+  - ON: dragging the selected step's frame re-centres it (updates `center`); dragging anywhere else still pans the map;
+  - OFF: the frame is inert and dragging always pans the map.
+- Clicking the map does **not** re-centre (removed to avoid conflicts). The centre can also be typed (lat/lon fields).
+- **Place point** is an explicit mode (button, one-shot): the next map click sets the annotation's location, then the tool returns to normal mode.
+- Dragging a thumbnail to set its `offset_mm` only works for the currently selected annotation.
+- The current mode is always visible (toolbar state + cursor), and `Esc` returns to normal mode.
+
+#### Image handling (Part 1)
+
+- Uploads can be huge (phone photos, 5-20 MB, possibly HEIC); the printed thumbnail is at most a few cm, so the tool **resizes in the browser at upload time**:
+  - long side limited to **~500 px** (about 300 dpi at 40 mm), never upscaled; the limit is a setting;
+  - re-encoded as **JPEG, quality ~0.85**; transparency flattened onto white;
+  - only the resized image is kept (IndexedDB and archive); the original is discarded, only `original_filename` is kept in the JSON;
+- Show the resulting size (px and KB) next to the thumbnail in the annotation panel.
+
 #### Image annotations (Part 1)
 
 - **Adding one:**
   - choose an image (file picker or drag-and-drop) and click the map to place the point;
   - set a title and an optional short description (max ~150 characters, since it is printed);
-  - it starts on the current step.
+  - it starts enabled on the **current step only**; other steps are opted in explicitly (below). Steps created later do not enable it automatically.
 - **Which steps it appears on:**
-  - a "Show on all steps that cover this point" button adds every step whose frame contains it;
-  - per-step checkboxes to fine-tune.
+  - per-step **Show dot + thumbnail** checkbox (`enabled`), listed only for steps whose frame covers the point; unticking hides both on that step (used to avoid cramped dots at small scales) but keeps its size/offset;
+  - steps that do not cover the point show no checkbox (greyed, with a hint).
 - **Print settings per step** (thumbnails crowd together at small scales, so each step has its own):
+  - `enabled`;
   - `size_mm`;
   - `offset_mm`, set by dragging the thumbnail away from its point, with a leader line drawn between them.
 - **Map preview:**
+  - only `enabled` annotations are drawn on the selected step;
   - draw each thumbnail of the selected step at its **true printed footprint** (size_mm x scale, in the step's CRS), so overlaps and wasted space are visible;
   - show the image itself inside the footprint;
   - list annotations in the side panel; click one to select it, then edit or delete it.
@@ -247,7 +273,7 @@ Features:
   - (a) **Raw OSM + Natural Earth** with custom QGIS styles per scale band: most detail and control; styling is real work.
   - (b) **Vector tiles with a ready MapLibre style** imported into QGIS (OpenFreeMap "liberty" / OpenMapTiles schema, or a Protomaps PMTiles extract): looks good fast and is simplified per zoom; tiles stop at z14, so there's less detail at 1:2,500.
 - **Annotations:**
-  - per step, build a point layer of the annotations shown on that step, with attributes image path, title, size_mm, offset_mm;
+  - per step, build a point layer of the annotations with `enabled: true` on that step, with attributes image path, title, size_mm, offset_mm;
   - style it with a **Raster image marker** symbol whose file, size (mm) and offset come from those attributes (data-defined);
   - label it with the title, using **label callouts** for the leader line when the offset is non-zero;
   - descriptions: probably a numbered key in the page margin rather than text on the map (decide when prototyping).
