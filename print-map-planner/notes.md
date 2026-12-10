@@ -170,10 +170,10 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
 
 ```
 plan-sydney.zip         (format suggested, see below)
-├── config.json
-└── images/
-    ├── 3f9c…e1.jpg        (resized thumbnail, ~500 px long side; named by annotation id or content hash; original filename kept in the JSON)
-    └── …
+|-- config.json
+|-- images/
+    |-- 3f9c...e1.jpg        (resized thumbnail, ~500 px long side; named by annotation id or content hash; original filename kept in the JSON)
+    |-- ...
 ```
 
 - Archive format is an implementation choice. **Suggestion:** zip, because it opens easily on macOS/Windows and in Python (`zipfile`), and **fflate** can build and read it in the browser (~8 KB gz, `zipSync` / `unzipSync`; store JPEGs uncompressed). Tar or another format is fine if implementation reveals a reason.
@@ -207,7 +207,7 @@ Features:
   - "New plan" clears localStorage and IndexedDB, after asking for confirmation.
 - **OSM tile usage policy:** show the attribution and don't pre-fetch or cache tiles. The page must be served over http(s) (GitHub Pages; `python3 -m http.server` locally), not opened as `file://`, because the tile server blocks requests that have no Referer.
 
-#### Map interaction modes (Part 1)
+#### Map interaction modes
 
 The map has several competing mouse/touch gestures (pan, drag frame, place a point, drag a thumbnail). They are separated explicitly:
 
@@ -219,7 +219,7 @@ The map has several competing mouse/touch gestures (pan, drag frame, place a poi
 - Dragging a thumbnail to set its `offset_mm` only works for the currently selected annotation.
 - The current mode is always visible (toolbar state + cursor), and `Esc` returns to normal mode.
 
-#### Image handling (Part 1)
+#### Image handling
 
 - Uploads can be huge (phone photos, 5-20 MB, possibly HEIC); the printed thumbnail is at most a few cm, so the tool **resizes in the browser at upload time**:
   - long side limited to **~500 px** (about 300 dpi at 40 mm), never upscaled; the limit is a setting;
@@ -227,7 +227,7 @@ The map has several competing mouse/touch gestures (pan, drag frame, place a poi
   - only the resized image is kept (IndexedDB and archive); the original is discarded, only `original_filename` is kept in the JSON;
 - Show the resulting size (px and KB) next to the thumbnail in the annotation panel.
 
-#### Image annotations (Part 1)
+#### Image annotations
 
 - **Adding one:**
   - choose an image (file picker or drag-and-drop) and click the map to place the point;
