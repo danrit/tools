@@ -98,7 +98,7 @@ Whatever the way the export is working it will need, in this example to produce 
 
 I want to be able to add some thumbnails of choosen item at specific location. I envision that the user will be given the option to upload images and link it to a point on the map of one step, adding a title and an optional short description. Plus maybe the option to replicate it on the map of other steps (if the map cover the location).
 Extra precision #1 on the thumbnails part: I realised that user may upload BIG images, but for the usage we need only small thumbnails. Those image are unecessarily heavy to manipulate. hence the tool would need to resize the images to much a smaller size.
-Extra precision #2 on the thumbnails part: need an option to enable/disable the displaying of the thumbnail and the dot on the map for each step where the point is inside the map. (mainly to prevent several close dots to be cramped on a step at smaller scale)
+Extra precision #2 on the thumbnails part: need an option to enable/disable separately the displaying of the thumbnail and the dot on the map for each step where the point is inside the map. (mainly to prevent several close dots to be cramped on a step at smaller scale)
 
 good to have those little things:
 
@@ -146,9 +146,10 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
     { "id": "3f9c…e1", "lat": -33.87, "lon": 151.21,
       "title": "Home", "description": "…",
       "image": "images/3f9c…e1.jpg", "original_filename": "IMG_1234.HEIC",
-      "steps": { "1": { "enabled": true,  "size_mm": 60, "offset_mm": [0, 0] },
-                 "6": { "enabled": true,  "size_mm": 25, "offset_mm": [40, -30] },
-                 "7": { "enabled": false, "size_mm": 15, "offset_mm": [0, 0] } } }
+      "steps": { "1": { "dot": true,  "thumbnail": true,  "size_mm": 60, "offset_mm": [0, 0] },
+                 "6": { "dot": true,  "thumbnail": true,  "size_mm": 25, "offset_mm": [40, -30] },
+                 "7": { "dot": false, "thumbnail": true,  "size_mm": 15, "offset_mm": [0, 0] },
+                 "8": { "dot": false, "thumbnail": false, "size_mm": 15, "offset_mm": [0, 0] } } }
   ]
 }
 ```
@@ -161,7 +162,9 @@ The planner map (Leaflet + OSM tiles) is Web Mercator, but the print is rendered
 - `annotations` (details in "Image annotations" below):
   - each one is a **geographic point**, not tied to a single step;
   - `steps` maps each step id whose frame covers the point to its settings there:
-    - `enabled` = whether the dot **and** the thumbnail are drawn on that step (toggled together). A disabled entry keeps its `size_mm` / `offset_mm`, so re-enabling restores them. The renderer skips disabled entries and steps with no entry;
+    - `dot` = whether the point marker (dot) is drawn on that step;
+    - `thumbnail` = whether the thumbnail (with its title, and its leader line when the offset is non-zero) is drawn on that step;
+    - `dot` and `thumbnail` are **independent** (e.g. thumbnail without dot, or dot without thumbnail, to avoid cramped dots at small scales). An entry with both `false` draws nothing but keeps its `size_mm` / `offset_mm`, so re-enabling restores them. The renderer skips steps with no entry;
     - `size_mm` = thumbnail long side on paper;
     - `offset_mm` = [x right, y up] from the point to the thumbnail centre on paper, drawn with a leader line when non-zero;
   - `image` is a path inside the archive. It is the **already-resized** thumbnail (see "Image handling"), never the original upload.
@@ -232,20 +235,23 @@ The map has several competing mouse/touch gestures (pan, drag frame, place a poi
 - **Adding one:**
   - choose an image (file picker or drag-and-drop) and click the map to place the point;
   - set a title and an optional short description (max ~150 characters, since it is printed);
-  - it starts enabled on the **current step only**; other steps are opted in explicitly (below). Steps created later do not enable it automatically.
+  - it starts with dot and thumbnail both shown on the **current step only**; other steps are opted in explicitly (below). Steps created later do not show it automatically.
 - **Which steps it appears on:**
-  - per-step **Show dot + thumbnail** checkbox (`enabled`), listed only for steps whose frame covers the point; unticking hides both on that step (used to avoid cramped dots at small scales) but keeps its size/offset;
-  - steps that do not cover the point show no checkbox (greyed, with a hint).
+  - per step, two **independent** checkboxes: **Show dot** (`dot`) and **Show thumbnail** (`thumbnail`), listed only for steps whose frame covers the point;
+  - unticking one hides only that element on that step (e.g. hide the dot to avoid cramped dots at small scales, while keeping the thumbnail); unticking both hides the annotation on that step but keeps its size/offset;
+  - steps that do not cover the point show no checkboxes (greyed, with a hint).
+  - **Per-step decluttering:** the selected step also lists every annotation its frame covers, with the same two checkboxes, plus "all dots on/off" and "all thumbnails on/off", so a crowded step can be cleaned up in one place.
 - **Print settings per step** (thumbnails crowd together at small scales, so each step has its own):
-  - `enabled`;
+  - `dot`;
+  - `thumbnail`;
   - `size_mm`;
-  - `offset_mm`, set by dragging the thumbnail away from its point, with a leader line drawn between them.
+  - `offset_mm`, set by dragging the thumbnail away from its point, with a leader line drawn between them (only when the thumbnail is shown; the leader line still points to the location when the dot is hidden).
 - **Map preview:**
-  - only `enabled` annotations are drawn on the selected step;
-  - draw each thumbnail of the selected step at its **true printed footprint** (size_mm x scale, in the step's CRS), so overlaps and wasted space are visible;
+  - on the selected step, draw the dot only where `dot` is true and the thumbnail only where `thumbnail` is true;
+  - draw each shown thumbnail of the selected step at its **true printed footprint** (size_mm x scale, in the step's CRS), so overlaps and wasted space are visible;
   - show the image itself inside the footprint;
   - list annotations in the side panel; click one to select it, then edit or delete it.
-- **Warnings:**
+- **Warnings** (only for elements shown on the selected step):
   - thumbnail crosses a **page join** in the layout (it would be cut across two sheets);
   - thumbnail falls in the margin or outside the frame;
   - thumbnails overlap each other.
@@ -273,8 +279,8 @@ The map has several competing mouse/touch gestures (pan, drag frame, place a poi
   - (a) **Raw OSM + Natural Earth** with custom QGIS styles per scale band: most detail and control; styling is real work.
   - (b) **Vector tiles with a ready MapLibre style** imported into QGIS (OpenFreeMap "liberty" / OpenMapTiles schema, or a Protomaps PMTiles extract): looks good fast and is simplified per zoom; tiles stop at z14, so there's less detail at 1:2,500.
 - **Annotations:**
-  - per step, build a point layer of the annotations with `enabled: true` on that step, with attributes image path, title, size_mm, offset_mm;
-  - style it with a **Raster image marker** symbol whose file, size (mm) and offset come from those attributes (data-defined);
+  - per step, build a point layer of the annotations with `dot` or `thumbnail` true on that step, with attributes image path, title, dot, thumbnail, size_mm, offset_mm;
+  - style it with two symbol layers, each shown only when its flag is true (data-defined): a dot marker (`dot`), and a **Raster image marker** (`thumbnail`) whose file, size (mm) and offset come from those attributes;
   - label it with the title, using **label callouts** for the leader line when the offset is non-zero;
   - descriptions: probably a numbered key in the page margin rather than text on the map (decide when prototyping).
 - **Attribution on every page:** "© OpenStreetMap contributors"; add "© OpenMapTiles" if using (b); Natural Earth is public domain.
